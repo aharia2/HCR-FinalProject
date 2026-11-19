@@ -422,3 +422,58 @@ Changes on the disk:
 - torch 2.11.0+cu128 → **2.11.0+cu126**, torchvision 0.26.0+cu126 (the cu128 build has no sm_70 kernels).
   Both also work on an L4.
 To go back to the L4: stop `hcr-v100`, detach the disk, attach it to `hcr-gpu` as boot disk.
+
+## v9: miss detection + retry on the Whole Foods bag (2026-11-19, branch `step4-retry`)
+
+User decisions (2026-11-19): add miss detection and retry, **up to 5 retries**; **no step before the pickup is
+confirmed** (kicking the bag is bad); the **two largest rewards are picking the bag up and not falling**; train on
+the **Whole Foods bag** (`HCR_BAG=wf`: 30 × 17 × 35 cm, 9 × 9 cm handle; the user confirmed the real handle is
+rigid and stays upright). Training on a separate branch; main was pushed first. Walk-in distance unchanged (the
+user may shorten it later).
+
+Why: v8 only replays the clip. If the hook misses, it never notices; it stands up, walks to the drop spot with an
+empty hook and "sets down" nothing. And its pickup aim reward pointed at the reference path, not at where the robot is
+told the handle is.
+
+**Reference clock with a gate** (`BagMotionCommand._update_command`):
+- `CHECK` = first frame after the lift where the reference hook is 4 cm above its lift height (wf: **335**). The
+  feet are planted from ≈ 175 to ≈ 400 in the reference (checked: foot speed ≤ 0.04 m/s, one 5 mm shuffle at 340),
+  so the whole retry loop happens without a step.
+- At `CHECK` the bag must be ≥ 2 cm up, upright, with the handle within 5 cm of the hook throat. Yes → continue
+  (carry, walk, set-down). No → the clip plays **backwards** to `RETRY_FRAME` = 232 (squatting, hook behind the bag;
+  reference velocities flip sign, so the motion stays smooth), the aim moves to the next search point, and the
+  pickup plays again. ≈ 4.1 s per retry.
+- After the 5th retry misses, the clip plays back to frame 180 (standing, feet planted) and **holds** there: the
+  robot stands still. The episode ends 3 s later.
+- Search pattern (along the bar, across the bar): 0, +2, −2, +4, −4 cm along the bar, then 2 cm deeper. The 9 cm
+  handle catches ≈ ±1.9 cm along the bar.
+- On hardware, "bag on the hook" comes from the right-arm load (joint torques ≈ 1 kg more), not from the bag state.
+  Calibrating that threshold is a step-5 task.
+
+**Rewards** (changes vs v8):
+
+| Term | v9 | Note |
+|---|---|---|
+| `pickup_bonus` | 60 × 25 steps (= 30 per pickup) | × (1 − 0.1 × retry number) |
+| `fall` (new) | −1500 one step (= −30) | anchor height / orientation / 3-D position terminations |
+| `retry_cost` (new) | −4 per s | while retrying or after giving up; offsets the tracking reward, so missing on purpose never pays |
+| `bag_disturbed` (new) | −2 | bag sliding (speed, distance from its spawn point) while not on the hook |
+| `bag_lifted` | 2 → 4 | |
+| `hook_to_cmd` (new, replaces `hook_to_ref_engage*` in the pickup) | 6 / 3 (coarse) / 4 (fine) | reference hook path **shifted to the commanded handle** (known placement + odometry error + search offset): "put the hook exactly where you are told the handle is". The search only works if the policy follows the command |
+| `hook_to_ref` | release window only | |
+
+**Other changes:** bag placement error ±2 cm, ±5° (hand placement on a tape mark; odometry error stays ±3 cm); the
+target observation switches to the set-down spot when the pickup is confirmed (was: at the lift frame);
+`bag_dropped` only after confirmation; episodes 18.2 s → 53 s; two time-out terminations end the episode 0.5 s
+after the clip end or 3 s after giving up; half of the pickup-focus resets start at a random later attempt
+(practice for retries and giving up). Observation size unchanged, so v8 loads directly.
+
+**Eval** (`eval_bagcarry.py`): runs in real time until every env has finished the clip, given up or fallen; new
+results: pickups confirmed, gave up, attempts used by the successes, bag pushed > 5 cm before the pickup.
+
+**Smoke test** (V100, v8 `model_25899` on the wf bag, 32 envs, clean): env 0 checked at 335, rewound to 232 five
+times, then rewound to 180 and held; 32/32 no fall, 27/32 gave up (v8 never trained on this bag). 3-iteration
+training test: all reward terms active, 2.3 s/iteration.
+
+**Run:** started 2026-11-19 23:17 UTC on `hcr-v100`, from v8 `model_25899`, 6000 iterations (≈ 3.8 h), then
+the usual test matrix (`vm_eval_final.sh`, `HCR_BAG=wf`), then the VM shuts down.

@@ -153,3 +153,13 @@ Chronological record of what was done, why, and what was found. Newest at the bo
 - Final matrix on `model_23400` (11:23–11:41 UTC): full task 56/320 clean, 53/320 randomized; from the lift
   250/320 clean, 210/320 randomized; ≤ 6/320 falls. Videos rendered. VM stopped 11:43 UTC.
 - Waiting for the user's step 4 approval before step 5 (ONNX export, deploy config).
+
+## 2026-11-19: v9 retry training (branch `step4-retry`)
+
+- Pushed main (rebased one local commit on the teammates' slide upload). Created branch `step4-retry`.
+- Slides: added a localization slide and renamed the bag, then deleted that edit on request (never pushed); the
+  deck is the teammates' version.
+- v9 task: gated reference clock (check at frame 335, rewind to 232, up to 5 retries with a search pattern, give up =
+  stand and hold), pickup bonus and fall penalty as the largest rewards, retry cost, bag-disturbed penalty, aim at
+  the commanded handle, bag placement error. Details in `docs/step4_bag.md`.
+- Smoke-tested on the V100 (eval + 3 training iterations), then started 6000 iterations from v8 at 23:17 UTC.

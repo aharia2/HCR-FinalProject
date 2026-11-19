@@ -7,6 +7,10 @@ Per env: fell (non-timeout termination other than bag_dropped is still counted a
 the carry window, bag hooked (handle within 3 cm of the throat at mid-carry), final bag state (upright, on the
 floor, distance to the set-down spot). Success = no fall AND lifted >= 10 cm AND placed upright within a 0.4 m
 square (|dx|,|dy| <= 0.2 m) AND robot standing at the end. Saves env 0's robot + bag trajectory for rendering.
+
+v9 (retry): the reference clock can rewind (retries) and hold (gave up), so the loop runs in real time until every
+env has finished the clip, given up and stood for 1 s, or fallen. Extra results: pickups confirmed, attempts used,
+gave up, bag pushed > 5 cm while not on the hook.
 """
 from __future__ import annotations
 
@@ -52,6 +56,8 @@ def main(argv):
     env_cfg.commands.motion.joint_position_range = (0.0, 0.0)
     env_cfg.events.bag_mass.params["mass_distribution_params"] = (args.mass, args.mass)
     env_cfg.terminations.bag_dropped = None          # keep running after a drop so the failure is visible
+    env_cfg.terminations.motion_done = None          # v9: the loop below decides when each env is finished
+    env_cfg.terminations.gave_up_done = None
     if args.mode == "clean":
         env_cfg.events.randomize_push_robot = None
         env_cfg.observations.policy.enable_corruption = False
@@ -75,33 +81,39 @@ def main(argv):
         c._adaptive_sampling = start_at_zero
         U.reset()
         obs = env.get_observations()
-        N, T = U.num_envs, int(c.motion.time_step_total) - s0
+        N = U.num_envs
+        T = int(U.max_episode_length) - 2            # real-time steps (retries make episodes longer than the clip)
         org = U.scene.env_origins
         alive = torch.ones(N, dtype=torch.bool, device=U.device)
         fell_at = torch.full((N,), -1, dtype=torch.long, device=U.device)
         max_h = torch.zeros(N, device=U.device)
         hooked_mid = torch.zeros(N, dtype=torch.bool, device=U.device)
+        seen_mid = torch.zeros(N, dtype=torch.bool, device=U.device)
+        pushed = torch.zeros(N, device=U.device)      # max bag slide on the floor while not on the hook
         mid = (F["lift"] + F["place_min"]) // 2
-        traj = {k: [] for k in ("t", "root_pos", "root_quat_wxyz", "joint_pos", "bag_pos", "bag_quat_wxyz",
+        traj = {k: [] for k in ("t", "frame", "root_pos", "root_quat_wxyz", "joint_pos", "bag_pos", "bag_quat_wxyz",
                                 "bag_height", "hook_bar_dist")}
-        final = None
-        for j in range(T - 2):                       # stop before the clip end resets the episode
-            k = j + s0                               # clip frame
+        for j in range(T):
             with torch.inference_mode():
                 obs, _, dones, extras = env.step(policy(obs))
+            k = c.time_steps
             to = extras.get("time_outs", torch.zeros_like(dones)).bool()
             fell = dones.bool() & ~to & alive
-            fell_at[fell] = k
+            fell_at[fell] = j
             alive &= ~dones.bool()
             h = c.bag_height
-            if F["lift"] + 20 <= k < F["place_min"] - 20:
-                h_up = torch.where(c.bag_up_z > 0.8, h, torch.zeros_like(h))     # tipped bags do not count
-                max_h = torch.where(alive, torch.maximum(max_h, h_up), max_h)
-            if k == mid:
-                hooked_mid = alive & ((c.robot_throat_w - c.bar_w).norm(dim=-1) < 0.03)
+            win = (k >= F["lift"] + 20) & (k < F["place_min"] - 20) & c.confirmed
+            h_up = torch.where(win & (c.bag_up_z > 0.8), h, torch.zeros_like(h))     # tipped bags do not count
+            max_h = torch.where(alive, torch.maximum(max_h, h_up), max_h)
+            at_mid = (k == mid) & ~seen_mid
+            hooked_mid |= at_mid & alive & ((c.robot_throat_w - c.bar_w).norm(dim=-1) < 0.03)
+            seen_mid |= at_mid
+            slide = (c.bag_pos_w[:, :2] - c.bag_spawn_xy).norm(dim=-1)
+            pushed = torch.where(alive & ~c.confirmed & (h < 0.02), torch.maximum(pushed, slide), pushed)
             # all envs are recorded; the first successful env (else env 0) is saved for rendering
             q = robot.data.root_quat_w.torch.cpu().numpy(); bq = c.bag_quat_w.cpu().numpy()
-            traj["t"].append(k * U.step_dt)
+            traj["t"].append(j * U.step_dt)
+            traj["frame"].append(k.cpu().numpy().copy())
             traj["root_pos"].append((robot.data.root_pos_w.torch - org).cpu().numpy())
             traj["root_quat_wxyz"].append(q[:, [3, 0, 1, 2]])
             traj["joint_pos"].append(robot.data.joint_pos.torch.cpu().numpy())
@@ -109,6 +121,9 @@ def main(argv):
             traj["bag_quat_wxyz"].append(bq[:, [3, 0, 1, 2]])
             traj["bag_height"].append(h.cpu().numpy())
             traj["hook_bar_dist"].append((c.robot_throat_w - c.bar_w).norm(dim=-1).cpu().numpy())
+            finished = ~alive | (c.motion_ended & (c.steps_after_motion_end >= 5)) | (c.gave_up & (c.hold_steps >= 50))
+            if bool(finished.all()):
+                break
         dxy = c.bag_pos_w[:, :2] - org[:, :2] - c.drop_pos[:2]
         placed = (c.bag_up_z > 0.9) & (c.bag_height < 0.03) & (dxy.abs() <= 0.2).all(-1)
         standing = robot.data.root_pos_w.torch[:, 2] - org[:, 2] > 0.5
@@ -119,6 +134,9 @@ def main(argv):
                    success=f(success), no_fall=f(alive), hooked_mid_carry=f(hooked_mid), lifted_10cm=f(lifted),
                    placed_upright_in_square=f(placed), standing_at_end=f(standing),
                    max_bag_height_m=dict(median=round(float(max_h.median()), 3), p10=round(float(max_h.quantile(0.1)), 3)),
+                   pickup_confirmed=f(c.confirmed), gave_up=f(c.gave_up),
+                   attempts_used_by_successes={str(a): int(((c.attempt == a) & success).sum()) for a in range(6)},
+                   bag_pushed_5cm_before_pickup=f(pushed > 0.05), steps_run=j + 1,
                    drop_dist_m_median=round(float(dxy.norm(dim=-1).median()), 3),
                    fall_times_s=sorted(round(float(x) * U.step_dt, 2) for x in fell_at[fell_at >= 0].tolist())[:30])
         os.makedirs(args.out, exist_ok=True)

@@ -11,6 +11,23 @@ Bag phases follow the reference time step (50 Hz, frames from bag_placement.json
   t <  lift       bag stands at the pickup spot        t in [lift, place_min)  bag hangs from the robot's hook
   t >= place_min  bag stands at the set-down spot (the hook unhooks from it until `release`)
 Each episode reset (BeyondMimic starts episodes at sampled points of the clip) puts the bag in the matching state.
+
+v9 (2026-11-19, branch step4-retry): MISS DETECTION + RETRY. The reference clock no longer runs blindly:
+  * At CHECK (the reference has stood up enough that the bag should be ~4 cm off the floor, feet still planted)
+    the bag must be up, upright and on the hook. If it is, the clock continues (carry, walk, set-down).
+  * If not, the clock plays the pickup BACKWARDS (smooth: reference velocities flip sign) to RETRY_FRAME (squatting,
+    hook behind the bag), the aim moves to the next point of a search pattern, and the pickup plays again.
+    Up to MAX_RETRIES retries. After the last miss the clock plays back to a standing frame and HOLDS there:
+    the robot stands still instead of walking off. So the robot never steps away before the bag is confirmed.
+  * The pickup aim rewards follow the reference hook path shifted to the COMMANDED handle (known placement +
+    odometry error + search offset), i.e. "put the hook exactly where you are told the handle is"; the search
+    pattern only works if the policy follows the command.
+  * Rewards: the two largest are a pickup bonus (less for later attempts) and a fall penalty. A per-step retry cost
+    offsets the tracking reward earned while retrying, so missing on purpose never pays. Disturbing the bag while
+    it is not on the hook is penalised.
+  * The bag is placed with a small error (HCR_PLACE_XY, HCR_PLACE_YAW), like a hand placement on a tape mark.
+  * Sim detects "on the hook" from the bag state; on hardware the same decision comes from the right-arm load
+    (joint torques), see docs/step4_bag.md.
 """
 import json
 import math
@@ -51,6 +68,20 @@ ODO_DRIFT = float(os.environ.get("HCR_ODO_DRIFT", 0.03))   # per-episode odometr
 # sampling never favours the pickup. This fraction of resets starts shortly before the engage manoeuvre instead.
 PICK_FOCUS = 0.15        # v8 used 0.35: more pickups but weaker carry/set-down (see docs)
 PICK_FOCUS_RANGE = (F["lift"] - 120, F["lift"] - 50)       # frames 152–222: walk-in end → just before "behind"
+# v9: retry. Frames of the hook-edited pickup (hook_edit.py PICK: start, behind, under, lift, rejoin).
+PICK = PLACE["hook_edit"]["PICK"]
+MAX_RETRIES = int(os.environ.get("HCR_MAX_RETRIES", 5))
+RETRY_FRAME = PICK["behind"] - 6             # squatting, hook behind the bag, before it slides under the bar
+GIVEUP_FRAME = PICK["start"] - 24            # standing, feet planted (feet are planted from ~175 to ~400)
+CHECK_RISE = 0.04                            # CHECK = first frame after the lift where the reference hook is 4 cm up
+HOOKED_MIN_H = 0.02                          # at CHECK the bag must be >= 2 cm up, upright, handle at the hook
+RETRY_CURRICULUM = 0.5                       # pickup-focus resets that start at a random later attempt
+# search pattern (along the bar, across the bar) [m] for attempt 0..5: the 9 cm handle catches about ±1.9 cm along
+# the bar, so 2 cm steps along the bar cover ±5 cm; the last try goes 2 cm deeper.
+SEARCH = [(0.0, 0.0), (0.02, 0.0), (-0.02, 0.0), (0.04, 0.0), (-0.04, 0.0), (0.0, 0.02)]
+PLACE_XY = float(os.environ.get("HCR_PLACE_XY", 0.02))                 # bag placement error ± [m]
+PLACE_YAW = math.radians(float(os.environ.get("HCR_PLACE_YAW", 5.0)))  # ± [rad]
+BONUS_STEPS = 25                             # the pickup bonus is paid over 0.5 s after the confirmation
 
 
 # v8: v7b stopped at iteration 23476 on "rewards contain NaN". The reward manager runs after terminations but
@@ -90,6 +121,93 @@ class BagMotionCommand(MotionCommand):
         # setup). The policy sees the current target's handle position in its torso frame; on hardware this comes
         # from leg/IMU odometry + the known placement. odo_offset emulates a per-episode odometry error.
         self.odo_offset = torch.zeros(self.num_envs, 3, device=dev)
+        # v9 retry state
+        n = self.num_envs
+        self.dir = torch.ones(n, dtype=torch.long, device=dev)         # +1 forward, -1 rewinding, 0 holding
+        self.attempt = torch.zeros(n, dtype=torch.long, device=dev)    # 0 = first try
+        self.search_k = torch.zeros(n, dtype=torch.long, device=dev)   # search point the aim currently uses
+        self.confirmed = torch.zeros(n, dtype=torch.bool, device=dev)  # bag confirmed on the hook
+        self.gave_up = torch.zeros(n, dtype=torch.bool, device=dev)
+        self.hold_steps = torch.zeros(n, dtype=torch.long, device=dev)
+        self.bonus_left = torch.zeros(n, dtype=torch.long, device=dev)
+        self.bonus_scale = torch.zeros(n, device=dev)
+        self.bag_spawn_xy = torch.zeros(n, 2, device=dev)
+        self.search_tab = torch.tensor(SEARCH, device=dev)
+        self._cy_sy = (math.cos(PLACE["start"]["yaw"]), math.sin(PLACE["start"]["yaw"]))
+        # CHECK from the reference itself: first frame after the lift where the hook is CHECK_RISE above its lift height
+        m = self.motion
+        th = m.body_pos_w[:, self.forearm_ref] + quat_apply(m.body_quat_w[:, self.forearm_ref],
+                                                            self.throat_local.expand(m.body_pos_w.shape[0], 3))
+        z = th[:, 2]
+        after = torch.nonzero(z[F["lift"]:] >= z[F["lift"]] + CHECK_RISE).flatten()
+        self.check_frame = int(F["lift"] + after[0]) if len(after) else F["lift"] + 60
+        assert RETRY_FRAME < F["lift"] < self.check_frame < PICK["rejoin"] + 60, (RETRY_FRAME, self.check_frame)
+        print(f"[bagcarry v9] retry: RETRY_FRAME={RETRY_FRAME} CHECK={self.check_frame} GIVEUP_FRAME={GIVEUP_FRAME} "
+              f"max retries={MAX_RETRIES}")
+
+    # --- reference velocities follow the clock direction (rewinding plays the clip backwards, holding = still) ---
+    @property
+    def joint_vel(self):
+        return super().joint_vel * self.dir[:, None].float()
+
+    @property
+    def body_lin_vel_w(self):
+        return super().body_lin_vel_w * self.dir[:, None, None].float()
+
+    @property
+    def body_ang_vel_w(self):
+        return super().body_ang_vel_w * self.dir[:, None, None].float()
+
+    @property
+    def anchor_lin_vel_w(self):
+        return super().anchor_lin_vel_w * self.dir[:, None].float()
+
+    @property
+    def anchor_ang_vel_w(self):
+        return super().anchor_ang_vel_w * self.dir[:, None].float()
+
+    @property
+    def search_offset_w(self):
+        """Search offset of the current attempt in the world frame (bag x = along the bar, at the nominal yaw)."""
+        o = self.search_tab[self.search_k.clamp(max=len(SEARCH) - 1)]
+        cy, sy = self._cy_sy
+        off = torch.zeros(self.num_envs, 3, device=self.device)
+        off[:, 0] = o[:, 0] * cy - o[:, 1] * sy
+        off[:, 1] = o[:, 0] * sy + o[:, 1] * cy
+        return off * (~self.confirmed).float()[:, None]
+
+    @property
+    def cmd_offset_w(self):
+        """Commanded handle minus nominal handle: odometry error + search offset (what the robot is told)."""
+        return self.odo_offset + self.search_offset_w
+
+    def bag_on_hook(self):
+        return ((self.bag_height >= HOOKED_MIN_H) & (self.bag_up_z > 0.8)
+                & ((self.robot_throat_w - self.bar_w).norm(dim=-1) < 0.05))
+
+    def _update_command(self):
+        t = self.time_steps
+        at_check = (self.dir == 1) & (t == self.check_frame) & ~self.confirmed
+        if at_check.any():
+            ok = self.bag_on_hook()
+            hit = at_check & ok
+            self.confirmed |= hit
+            self.bonus_left[hit] = BONUS_STEPS
+            self.bonus_scale[hit] = 1.0 - 0.1 * self.attempt[hit].float()
+            miss = at_check & ~ok
+            retry = miss & (self.attempt < MAX_RETRIES)
+            self.attempt[retry] += 1
+            self.dir[miss] = -1
+            self.gave_up |= miss & ~retry
+        back = self.dir == -1
+        self.dir[back & ~self.gave_up & (t <= RETRY_FRAME)] = 1          # rewound: try again from behind the bag
+        self.search_k[back & ~self.gave_up & (t <= RETRY_FRAME)] = self.attempt[back & ~self.gave_up & (t <= RETRY_FRAME)]
+        self.dir[back & self.gave_up & (t <= GIVEUP_FRAME)] = 0          # gave up: stand and hold
+        self.hold_steps += (self.dir == 0).long()
+        self.bonus_left.clamp_(min=0)
+        self.time_steps += self.dir - 1                                   # super() adds 1
+        super()._update_command()
+        self.bonus_left -= (self.bonus_left > 0).long()
 
     # --- quantities used by rewards / terminations / eval ---
     @property
@@ -130,7 +248,8 @@ class BagMotionCommand(MotionCommand):
         org = self._env.scene.env_origins
         start = self.start_pos + torch.tensor([0.0, 0.0, BAR_Z], device=self.device)
         drop = self.drop_pos + torch.tensor([0.0, 0.0, BAR_Z], device=self.device)
-        tgt = torch.where((self.time_steps < F["lift"])[:, None], start, drop)
+        pick = ~self.confirmed & (self.time_steps < PICK["rejoin"] + 60)   # v9: pickup target until confirmed
+        tgt = torch.where(pick[:, None], start, drop)
         return tgt + org
 
     # --- reset ---
@@ -141,13 +260,21 @@ class BagMotionCommand(MotionCommand):
             sel = ids[torch.rand(len(ids), device=self.device) < PICK_FOCUS]
             a, b = PICK_FOCUS_RANGE
             self.time_steps[sel] = torch.randint(a, b, (len(sel),), device=self.device)
+            later = sel[torch.rand(len(sel), device=self.device) < RETRY_CURRICULUM]
+            self.attempt[later] = torch.randint(1, MAX_RETRIES + 1, (len(later),), device=self.device)
+            self.search_k[later] = self.attempt[later]
 
     def _resample_command(self, env_ids):
-        super()._resample_command(env_ids)
         if isinstance(env_ids, slice):
             env_ids = torch.arange(self.num_envs, device=self.device)[env_ids]
         if len(env_ids) == 0:
             return
+        for b in (self.dir,):
+            b[env_ids] = 1
+        for b in (self.attempt, self.search_k, self.hold_steps, self.bonus_left):
+            b[env_ids] = 0
+        self.confirmed[env_ids] = False; self.gave_up[env_ids] = False
+        super()._resample_command(env_ids)
         t = self.time_steps[env_ids]
         org = self._env.scene.env_origins[env_ids]
         n = len(env_ids)
@@ -157,6 +284,13 @@ class BagMotionCommand(MotionCommand):
         pos[before] = self.start_pos + org[before]; yaw[before] = self.start_yaw
         pos[after] = self.drop_pos + org[after]; yaw[after] = self.drop_yaw
         self.was_lifted[env_ids] = hang
+        self.confirmed[env_ids] = t >= self.check_frame
+        self.attempt[env_ids] = torch.where(t >= F["lift"], torch.zeros_like(t), self.attempt[env_ids])
+        self.search_k[env_ids] = self.attempt[env_ids]
+        # v9: hand-placement error of the bag on its tape mark
+        jit = (torch.rand(n, 3, device=self.device) * 2 - 1)
+        pos[before, :2] += jit[before, :2] * PLACE_XY
+        yaw[before] += jit[before, 2] * PLACE_YAW
         self.odo_offset[env_ids, :2] = (torch.rand(n, 2, device=self.device) * 2 - 1) * ODO_DRIFT
         if hang.any():
             # Hang the bag on the ROBOT's hook. The robot was just reset to the reference pose PLUS start noise
@@ -171,6 +305,7 @@ class BagMotionCommand(MotionCommand):
             yaw[hang] = torch.atan2(hy[:, 1], hy[:, 0])
             pos[hang] = throat - torch.tensor([0.0, 0.0, BAR_Z], device=self.device)
         pos[:, 2] += 0.002                                     # spawn just above the floor
+        self.bag_spawn_xy[env_ids] = pos[:, :2]
         self.bag.write_root_pose_to_sim_index(root_pose=torch.cat([pos, yaw_quat_xyzw(yaw)], -1), env_ids=env_ids)
         self.bag.write_root_velocity_to_sim_index(root_velocity=torch.zeros(n, 6, device=self.device), env_ids=env_ids)
 
@@ -183,7 +318,7 @@ class BagMotionCommandCfg(MotionCommandCfg):
 # --- observation: fixed task target in the robot torso frame (+ odometry error) ---
 def target_handle_b(env):
     c = _cmd(env)
-    rel = c.target_handle_w + c.odo_offset - c.robot_anchor_pos_w
+    rel = c.target_handle_w + c.cmd_offset_w - c.robot_anchor_pos_w
     return quat_apply_inverse(c.robot_anchor_quat_w, rel)
 
 
@@ -240,8 +375,60 @@ def bag_dropped(env):
     """Bag back on the floor mid-carry AFTER having been carried this episode. Episodes that never hooked the
     bag keep running (tracking rewards, no lift reward) instead of all ending at lift + 1 s."""
     c = _cmd(env)
-    c.was_lifted |= (c.bag_height > 0.05) & (c.bag_up_z > 0.8)
-    return c.was_lifted & (c.bag_height < 0.03) & (_window(c, F["lift"] + 50, F["place_min"] - 25) > 0)
+    c.was_lifted |= (c.bag_height > 0.05) & (c.bag_up_z > 0.8) & c.confirmed     # v9: retries are not drops
+    return c.was_lifted & c.confirmed & (c.bag_height < 0.03) & (_window(c, F["lift"] + 50, F["place_min"] - 25) > 0)
+
+
+def hook_to_cmd(env, std: float, windows: tuple):
+    """v9: hook throat to the reference hook path SHIFTED to the commanded handle (known placement + odometry error +
+    search offset). Before confirmation only."""
+    c = _cmd(env)
+    tgt = c.ref_throat_w + c.cmd_offset_w
+    d2 = ((c.robot_throat_w - tgt) ** 2).sum(-1)
+    w = sum(_window(c, a, b) for a, b in windows)
+    return torch.exp(-d2 / std ** 2) * w * (~c.confirmed).float()
+
+
+def pickup_bonus(env):
+    """v9: paid over BONUS_STEPS steps once the bag is confirmed on the hook; 1.0 on the first try, -0.1 per retry."""
+    c = _cmd(env)
+    return (c.bonus_left > 0).float() * c.bonus_scale
+
+
+def retry_cost(env):
+    """v9: 1 per step while retrying or after giving up; offsets the tracking reward earned meanwhile."""
+    c = _cmd(env)
+    return ((c.attempt > 0) & ~c.confirmed | c.gave_up).float()
+
+
+def bag_disturbed(env):
+    """v9: bag sliding on the floor while not on the hook (kicked / pushed / dragged)."""
+    c = _cmd(env)
+    v = c.bag.data.root_lin_vel_w.torch[:, :2].norm(dim=-1)
+    moved = (c.bag_pos_w[:, :2] - c.bag_spawn_xy).norm(dim=-1)
+    on_floor = (c.bag_height < HOOKED_MIN_H) & ~c.confirmed
+    return on_floor.float() * ((v / 0.2).clamp(0, 1) + ((moved - 0.01) / 0.04).clamp(0, 1))
+
+
+def fell(env):
+    tm = env.termination_manager
+    out = torch.zeros(env.num_envs, device=env.device)
+    for k in ("anchor_pos", "anchor_ori", "anchor_pos_3d"):
+        if k in tm.active_terms:
+            out += tm.get_term(k).float()
+    return (out > 0).float()
+
+
+def motion_done(env):
+    """v9 episodes can last much longer than the clip (retries), so end them shortly after the clip ends."""
+    c = _cmd(env)
+    return c.motion_ended & (c.steps_after_motion_end >= 25)
+
+
+def gave_up_done(env):
+    """v9: after the last miss the robot holds a standing pose; end the episode after 3 s of standing."""
+    c = _cmd(env)
+    return c.gave_up & (c.hold_steps >= 150)
 
 
 def sim_unstable(env):
@@ -284,24 +471,31 @@ class RPOBagCarryEnvCfg(RPOBagMimicEnvCfg):
         # seated on the bar while carrying
         self.rewards.hook_to_handle = RewTerm(func=hook_to_handle, weight=1.0, params={
             "std": 0.05, "start": F["lift"], "end": F["place_min"]})
-        # follow the reference hook path through the engage and release manoeuvres (fine + coarse)
-        hook_windows = ((F["lift"] - 70, F["lift"] + 10), (F["place_min"] - 10, F["release"] + 20))
-        self.rewards.hook_to_ref = RewTerm(func=hook_to_ref, weight=2.0, params={"std": 0.04, "windows": hook_windows})
-        self.rewards.hook_to_ref_coarse = RewTerm(func=hook_to_ref, weight=1.0, params={"std": 0.20, "windows": hook_windows})
-        # v7: pickup is the bottleneck (v6 @ 18600: hook stops ~8 cm short; release works from the lift in 21/64).
-        # Extra weight on following the reference hook in the engage window only.
-        self.rewards.hook_to_ref_engage = RewTerm(func=hook_to_ref, weight=4.0, params={
-            "std": 0.04, "windows": ((F["lift"] - 70, F["lift"] + 10),)})
-        self.rewards.hook_to_ref_engage_coarse = RewTerm(func=hook_to_ref, weight=2.0, params={
-            "std": 0.12, "windows": ((F["lift"] - 70, F["lift"] + 10),)})
-        # v8: finer engage term (std 2 cm; the handle leaves ±3.4 cm sideways). v7 @ 21600: slide-under 5 cm off.
-        self.rewards.hook_to_ref_engage_fine = RewTerm(func=hook_to_ref, weight=4.0, params={
+        # follow the reference hook path through the RELEASE manoeuvre (set-down spot, absolute)
+        rel_windows = ((F["place_min"] - 10, F["release"] + 20),)
+        self.rewards.hook_to_ref = RewTerm(func=hook_to_ref, weight=2.0, params={"std": 0.04, "windows": rel_windows})
+        self.rewards.hook_to_ref_coarse = RewTerm(func=hook_to_ref, weight=1.0, params={"std": 0.20, "windows": rel_windows})
+        # v9: the PICKUP aim follows the reference hook path shifted to the commanded handle (v6–v8: absolute path)
+        eng = ((F["lift"] - 70, PICK["rejoin"] + 40),)          # covers CHECK (~336 for wf); only before confirmation
+        self.rewards.hook_to_cmd = RewTerm(func=hook_to_cmd, weight=6.0, params={"std": 0.04, "windows": eng})
+        self.rewards.hook_to_cmd_coarse = RewTerm(func=hook_to_cmd, weight=3.0, params={"std": 0.12, "windows": eng})
+        self.rewards.hook_to_cmd_fine = RewTerm(func=hook_to_cmd, weight=4.0, params={
             "std": 0.02, "windows": ((F["lift"] - 30, F["lift"] + 5),)})
-        self.rewards.bag_lifted = RewTerm(func=bag_lifted, weight=2.0, params={"height": 0.15})
+        # v9: the two largest rewards (user, 2026-11-19): pick the bag up, do not fall
+        self.rewards.pickup_bonus = RewTerm(func=pickup_bonus, weight=60.0)      # 60 x 25 steps x 0.02 s = 30 per pickup
+        self.rewards.fall = RewTerm(func=fell, weight=-1500.0)                   # one step: -30
+        self.rewards.retry_cost = RewTerm(func=retry_cost, weight=-4.0)
+        self.rewards.bag_disturbed = RewTerm(func=bag_disturbed, weight=-2.0)
+        self.rewards.bag_lifted = RewTerm(func=bag_lifted, weight=4.0, params={"height": 0.15})
         self.rewards.bag_placed = RewTerm(func=bag_placed, weight=1.0, params={"std": 0.2})
         self.rewards.bag_knocked_over = RewTerm(func=bag_knocked_over, weight=-1.0)
         self.terminations.bag_dropped = DoneTerm(func=bag_dropped)
         self.terminations.sim_unstable = DoneTerm(func=sim_unstable)
+        self.terminations.motion_done = DoneTerm(func=motion_done, time_out=True)
+        self.terminations.gave_up_done = DoneTerm(func=gave_up_done, time_out=True)
+        # v9: room for 5 retries (each ~4.5 s: rewind + replay) plus giving up
+        clip_s = PLACE["frames"]["total"] / PLACE["fps"]
+        self.episode_length_s = clip_s + (MAX_RETRIES + 1) * 5.0 + 5.0
         # v3: policy + critic see the fixed task target (appended LAST so step-3 weights can be padded with zeros)
         self.observations.policy.target_handle_b = ObsTerm(func=target_handle_b, noise=Unoise(n_min=-0.01, n_max=0.01))
         self.observations.critic.target_handle_b = ObsTerm(func=target_handle_b)
