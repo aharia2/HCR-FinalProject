@@ -141,9 +141,13 @@ class BagMotionCommand(MotionCommand):
         z = th[:, 2]
         after = torch.nonzero(z[F["lift"]:] >= z[F["lift"]] + CHECK_RISE).flatten()
         self.check_frame = int(F["lift"] + after[0]) if len(after) else F["lift"] + 60
+        # v9b: where the bag bottom would be if it hung seated on the reference hook (throat 2 cm below the bar centre)
+        self.ref_bottom = z + 0.02 - BAR_Z
+        up = torch.nonzero((torch.arange(len(z), device=dev) >= self.check_frame) & (self.ref_bottom >= 0.06)).flatten()
+        self.hang_from = int(up[0]) if len(up) else self.check_frame + 15
         assert RETRY_FRAME < F["lift"] < self.check_frame < PICK["rejoin"] + 60, (RETRY_FRAME, self.check_frame)
         print(f"[bagcarry v9] retry: RETRY_FRAME={RETRY_FRAME} CHECK={self.check_frame} GIVEUP_FRAME={GIVEUP_FRAME} "
-              f"max retries={MAX_RETRIES}")
+              f"HANG_FROM={self.hang_from} max retries={MAX_RETRIES}")
 
     # --- reference velocities follow the clock direction (rewinding plays the clip backwards, holding = still) ---
     @property
@@ -187,7 +191,7 @@ class BagMotionCommand(MotionCommand):
 
     def _update_command(self):
         t = self.time_steps
-        at_check = (self.dir == 1) & (t == self.check_frame) & ~self.confirmed
+        at_check = (self.dir == 1) & (t >= self.check_frame) & ~self.confirmed
         if at_check.any():
             ok = self.bag_on_hook()
             hit = at_check & ok
@@ -255,6 +259,11 @@ class BagMotionCommand(MotionCommand):
     # --- reset ---
     def _adaptive_sampling(self, env_ids):
         super()._adaptive_sampling(env_ids)          # failure-weighted start times (robolab)
+        # v9b: no starts between the lift and HANG_FROM: the reference hook is too low there to hang the bag on it
+        ids = torch.as_tensor(env_ids, device=self.device)
+        t = self.time_steps[ids]
+        bad = ids[(t >= F["lift"]) & (t < self.hang_from)]
+        self.time_steps[bad] = torch.randint(RETRY_FRAME, F["lift"], (len(bad),), device=self.device)
         if PICK_FOCUS > 0 and len(env_ids) > 0:
             ids = torch.as_tensor(env_ids, device=self.device)
             sel = ids[torch.rand(len(ids), device=self.device) < PICK_FOCUS]
@@ -279,8 +288,9 @@ class BagMotionCommand(MotionCommand):
         org = self._env.scene.env_origins[env_ids]
         n = len(env_ids)
         pos = torch.zeros(n, 3, device=self.device); yaw = torch.zeros(n, device=self.device)
-        before, after = t < F["lift"], t >= F["place_min"]      # v6: bag stands on the floor from the set-down touch
-        hang = ~before & ~after
+        before = t < F["lift"]
+        hang = ~before & (t < F["place_min"]) & (self.ref_bottom[t] >= 0.03)   # v9b: only where the bag is clear
+        after = ~before & ~hang                                                 # on the floor at the set-down spot
         pos[before] = self.start_pos + org[before]; yaw[before] = self.start_yaw
         pos[after] = self.drop_pos + org[after]; yaw[after] = self.drop_yaw
         self.was_lifted[env_ids] = hang
@@ -376,7 +386,9 @@ def bag_dropped(env):
     bag keep running (tracking rewards, no lift reward) instead of all ending at lift + 1 s."""
     c = _cmd(env)
     c.was_lifted |= (c.bag_height > 0.05) & (c.bag_up_z > 0.8) & c.confirmed     # v9: retries are not drops
-    return c.was_lifted & c.confirmed & (c.bag_height < 0.03) & (_window(c, F["lift"] + 50, F["place_min"] - 25) > 0)
+    # v9b: "dropped" = on the floor while the reference still holds it >= 10 cm up. v1–v9 used a fixed window up to
+    # place_min - 25, but the taller wf bag reaches the floor ~25 frames earlier, so correct set-downs ended as drops.
+    return c.was_lifted & c.confirmed & (c.bag_height < 0.03) & (c.ref_bottom[c.time_steps] >= 0.10)
 
 
 def hook_to_cmd(env, std: float, windows: tuple):

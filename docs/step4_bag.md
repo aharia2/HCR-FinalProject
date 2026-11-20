@@ -477,3 +477,15 @@ training test: all reward terms active, 2.3 s/iteration.
 
 **Run:** started 2026-11-19 23:17 UTC on `hcr-v100`, from v8 `model_25899`, 6000 iterations (≈ 3.8 h), then
 the usual test matrix (`vm_eval_final.sh`, `HCR_BAG=wf`), then the VM shuts down.
+
+**v9 bug found at iteration ≈ 27 500 (2026-11-20 00:10 UTC).** 61% of episodes ended as `bag_dropped`, 33% gave up,
+**none** reached the end of the clip, and robolab's failure-weighted sampler put 58% of starts in one bin (≈ frame
+622, the set-down). Cause: `bag_dropped` used a fixed window up to `place_min − 25` = 647, but the taller wf bag
+reaches the floor about 25 frames earlier (reference bag bottom 5 cm at 630, 0.5 cm at 650), so correct set-downs
+were terminated as drops. Same class of problem at the lift: between the lift and ≈ 340 the reference hook is too
+low to hang the wf bag on it, so resets there spawned the bag in the floor.
+Fix (v9b): "dropped" = bag on the floor while the reference still holds it ≥ 10 cm up (reference bag height per
+frame, computed from the motion); no episode starts between the lift and `HANG_FROM` (first frame after `CHECK`
+with the reference bag ≥ 6 cm up; those starts become pickup practice); the bag hangs at reset only where the
+reference holds it clear of the floor; the pickup check fires at `t ≥ CHECK` (was `==`). Carry eval starts at
+`HANG_FROM`.

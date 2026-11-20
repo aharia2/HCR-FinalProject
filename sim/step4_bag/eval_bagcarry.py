@@ -74,7 +74,7 @@ def main(argv):
         c = U.command_manager.get_term("motion")
         robot = U.scene["robot"]
 
-        s0 = 0 if args.start == "zero" else F["lift"]
+        s0 = 0 if args.start == "zero" else c.hang_from     # v9b: first frame with the bag clear of the floor
 
         def start_at_zero(ids):
             c.time_steps[ids] = s0
