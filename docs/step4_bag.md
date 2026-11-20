@@ -489,3 +489,14 @@ frame, computed from the motion); no episode starts between the lift and `HANG_F
 with the reference bag ≥ 6 cm up; those starts become pickup practice); the bag hangs at reset only where the
 reference holds it clear of the floor; the pickup check fires at `t ≥ CHECK` (was `==`). Carry eval starts at
 `HANG_FROM`.
+Two more problems found while testing v9b (both fixed before the final launch):
+- robolab's RPO config restarts the motion inside the same episode at the clip end (teleporting the robot), so
+  `motion_done` never fired and the eval never saw an env finish. Now the clock HOLDS the last frame
+  (`clip_done`), `motion_done` ends the episode 0.5 s later, and the eval stops each env there.
+- After the release the empty hook rises, so "reference bag ≥ 10 cm up" was true again and correct set-downs
+  ended as drops (first relaunch: 69% of starts in the release bin). The drop check now stops at `place_min`.
+Smoke tests with v8 on the wf bag: from `HANG_FROM` (bag on the hook) 10/32 success, 32/32 finish the clip, 0 falls;
+from standing 4/32 pickups confirmed, 26/32 gave up after 5 retries, 2/32 falls.
+**v9b run:** started 2026-11-20 00:35 UTC from v8 `model_25899`, 6000 iterations (2.0 s/it ≈ 3.4 h), then the test
+matrix. First 80 iterations: 66% of episodes finish the clip, 10% drops, 20% give up. The first v9 run (stopped at
+≈ 27 500, ≈ 1 h) is not used.

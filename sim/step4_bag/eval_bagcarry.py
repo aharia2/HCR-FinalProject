@@ -121,7 +121,7 @@ def main(argv):
             traj["bag_quat_wxyz"].append(bq[:, [3, 0, 1, 2]])
             traj["bag_height"].append(h.cpu().numpy())
             traj["hook_bar_dist"].append((c.robot_throat_w - c.bar_w).norm(dim=-1).cpu().numpy())
-            finished = ~alive | (c.motion_ended & (c.steps_after_motion_end >= 5)) | (c.gave_up & (c.hold_steps >= 50))
+            finished = ~alive | (c.clip_done & (c.hold_steps >= 5)) | (c.gave_up & (c.hold_steps >= 50))
             if bool(finished.all()):
                 break
         dxy = c.bag_pos_w[:, :2] - org[:, :2] - c.drop_pos[:2]
@@ -134,7 +134,7 @@ def main(argv):
                    success=f(success), no_fall=f(alive), hooked_mid_carry=f(hooked_mid), lifted_10cm=f(lifted),
                    placed_upright_in_square=f(placed), standing_at_end=f(standing),
                    max_bag_height_m=dict(median=round(float(max_h.median()), 3), p10=round(float(max_h.quantile(0.1)), 3)),
-                   pickup_confirmed=f(c.confirmed), gave_up=f(c.gave_up),
+                   pickup_confirmed=f(c.confirmed), gave_up=f(c.gave_up), finished_clip=f(c.clip_done),
                    attempts_used_by_successes={str(a): int(((c.attempt == a) & success).sum()) for a in range(6)},
                    bag_pushed_5cm_before_pickup=f(pushed > 0.05), steps_run=j + 1,
                    drop_dist_m_median=round(float(dxy.norm(dim=-1).median()), 3),

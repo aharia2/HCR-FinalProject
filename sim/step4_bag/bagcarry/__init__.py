@@ -128,6 +128,7 @@ class BagMotionCommand(MotionCommand):
         self.search_k = torch.zeros(n, dtype=torch.long, device=dev)   # search point the aim currently uses
         self.confirmed = torch.zeros(n, dtype=torch.bool, device=dev)  # bag confirmed on the hook
         self.gave_up = torch.zeros(n, dtype=torch.bool, device=dev)
+        self.clip_done = torch.zeros(n, dtype=torch.bool, device=dev)
         self.hold_steps = torch.zeros(n, dtype=torch.long, device=dev)
         self.bonus_left = torch.zeros(n, dtype=torch.long, device=dev)
         self.bonus_scale = torch.zeros(n, device=dev)
@@ -207,6 +208,11 @@ class BagMotionCommand(MotionCommand):
         self.dir[back & ~self.gave_up & (t <= RETRY_FRAME)] = 1          # rewound: try again from behind the bag
         self.search_k[back & ~self.gave_up & (t <= RETRY_FRAME)] = self.attempt[back & ~self.gave_up & (t <= RETRY_FRAME)]
         self.dir[back & self.gave_up & (t <= GIVEUP_FRAME)] = 0          # gave up: stand and hold
+        # v9b: hold the last frame at the clip end (robolab's RPO config would otherwise restart the motion inside the
+        # same episode, teleporting the robot); motion_done ends the episode 0.5 s later
+        end = (self.dir == 1) & (t >= self.motion.time_step_total - 1)
+        self.dir[end] = 0
+        self.clip_done |= end
         self.hold_steps += (self.dir == 0).long()
         self.bonus_left.clamp_(min=0)
         self.time_steps += self.dir - 1                                   # super() adds 1
@@ -282,7 +288,7 @@ class BagMotionCommand(MotionCommand):
             b[env_ids] = 1
         for b in (self.attempt, self.search_k, self.hold_steps, self.bonus_left):
             b[env_ids] = 0
-        self.confirmed[env_ids] = False; self.gave_up[env_ids] = False
+        self.confirmed[env_ids] = False; self.gave_up[env_ids] = False; self.clip_done[env_ids] = False
         super()._resample_command(env_ids)
         t = self.time_steps[env_ids]
         org = self._env.scene.env_origins[env_ids]
@@ -388,7 +394,9 @@ def bag_dropped(env):
     c.was_lifted |= (c.bag_height > 0.05) & (c.bag_up_z > 0.8) & c.confirmed     # v9: retries are not drops
     # v9b: "dropped" = on the floor while the reference still holds it >= 10 cm up. v1–v9 used a fixed window up to
     # place_min - 25, but the taller wf bag reaches the floor ~25 frames earlier, so correct set-downs ended as drops.
-    return c.was_lifted & c.confirmed & (c.bag_height < 0.03) & (c.ref_bottom[c.time_steps] >= 0.10)
+    # only up to the set-down: after the release the empty hook rises and ref_bottom means nothing
+    return (c.was_lifted & c.confirmed & (c.bag_height < 0.03) & (c.ref_bottom[c.time_steps] >= 0.10)
+            & (c.time_steps < F["place_min"]))
 
 
 def hook_to_cmd(env, std: float, windows: tuple):
@@ -434,7 +442,7 @@ def fell(env):
 def motion_done(env):
     """v9 episodes can last much longer than the clip (retries), so end them shortly after the clip ends."""
     c = _cmd(env)
-    return c.motion_ended & (c.steps_after_motion_end >= 25)
+    return c.clip_done & (c.hold_steps >= 25)
 
 
 def gave_up_done(env):
