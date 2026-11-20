@@ -514,9 +514,11 @@ passed (on any attempt). Training end: 65% of episodes finish the clip, 21% bag 
 | From `HANG_FROM`, randomized | 73/320 (23%) | 320 | 306 | 112 | 319/320 | 0 |
 
 Findings:
-- **The carry is now the bottleneck.** Even from a guaranteed hook only ≈ 36% still hold the bag mid-carry; the
-  wf bag slides off the hook during the walk (median set-down 0.4–1.1 m short of the spot). `bag_dropped` rose
-  during training from 10% to 21%.
+- **The carry/set-down is now the bottleneck** (23% success even from a guaranteed hook). "Still hooked mid-carry"
+  (bar < 3 cm from the hook throat) undercounts: the failure video below shows the bar riding ≈ 4.5 cm out on the
+  hook for the whole walk (bag carried fine), then at the set-down the hook does NOT come free: the rising arm
+  lifts the bag again to 46 cm and flings it ≈ 1 m away. How many carry failures are this vs. a real slip is not
+  measured yet. `bag_dropped` (training, before the set-down only) rose from 10% to 21%.
 - **Retries barely help:** of 49 full-task successes, 41 were first-attempt; retries add ≈ 8. 33–50% of episodes
   still give up after 5 retries. The retry pickup is a confirmed hook only 45–60% of the time overall.
 - **Falls from standing: ≈ 18–23%**, vs ≈ 0–3% in v8. They happen only in full-task episodes (long, with
@@ -528,3 +530,7 @@ Findings:
 Files: `sim/step4_bag/results/v9b_final/` (JSONs, trajectories, `full_task_clean_1kg.mp4`,
 `full_task_clean_1kg_carry.mp4`), checkpoint `~/hcr_ckpt/step4_v9b_31898.pt`, logs `~/HCR/results_v9b/`.
 `render_rollout.py` now follows the trajectory's `frame` (the reference clock rewinds on retries).
+
+Failure videos (`HCR_SAVE=slip|gaveup|fell` in `eval_bagcarry.py`, `vm_eval_failures.sh`, 1 kg clean):
+`failure_clean_1kg_carry_slip.mp4` (no unhook at the set-down, bag re-lifted and thrown), `failure_clean_1kg_gaveup.mp4`
+(5 missed retries, bag lifted ≤ 6 cm), `failure_clean_1kg_fell.mp4` (fall during a retry pickup).

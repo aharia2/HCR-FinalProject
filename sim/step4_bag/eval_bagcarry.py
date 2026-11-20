@@ -142,8 +142,14 @@ def main(argv):
         os.makedirs(args.out, exist_ok=True)
         tag = f"{args.mode}_{args.mass:g}kg" + ("_carry" if args.start == "lift" else "")
         json.dump(res, open(os.path.join(args.out, f"eval_{tag}.json"), "w"), indent=2)
-        ok = torch.nonzero(success).flatten().tolist(); e = ok[0] if ok else 0
-        res["saved_env"] = e; res["saved_env_success"] = bool(ok)
+        # HCR_SAVE picks which env's trajectory is saved: success (default), slip (hooked, lost before mid-carry),
+        # gaveup (all retries missed), fell
+        kind = os.environ.get("HCR_SAVE", "success")
+        pick = dict(success=success, slip=c.confirmed & ~hooked_mid & alive & ~success, gaveup=c.gave_up & alive,
+                    fell=~alive)[kind]
+        ok = torch.nonzero(pick).flatten().tolist(); e = ok[0] if ok else 0
+        res["saved_env"] = e; res["saved_env_success"] = bool(success[e]); res["saved_kind"] = kind if ok else "none"
+        if kind != "success": tag += f"_{kind}"
         json.dump(res, open(os.path.join(args.out, f"eval_{tag}.json"), "w"), indent=2)
         np.savez_compressed(os.path.join(args.out, f"traj_env0_{tag}.npz"), joint_names=np.array(robot.joint_names),
                             saved_env=e, **{k: (np.array(v) if k == "t" else np.array(v)[:, e]) for k, v in traj.items()})
