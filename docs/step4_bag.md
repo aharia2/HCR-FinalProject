@@ -500,3 +500,31 @@ from standing 4/32 pickups confirmed, 26/32 gave up after 5 retries, 2/32 falls.
 **v9b run:** started 2026-11-20 00:35 UTC from v8 `model_25899`, 6000 iterations (2.0 s/it ≈ 3.4 h), then the test
 matrix. First 80 iterations: 66% of episodes finish the clip, 10% drops, 20% give up. The first v9 run (stopped at
 ≈ 27 500, ≈ 1 h) is not used.
+
+### v9b result (`model_31898`, 00:35–04:02 UTC; matrix 04:02–04:26; VM auto-shutdown 04:41)
+
+Whole Foods bag, 64 envs per test, totals over 5 masses (0.5–2 kg) = 320 per row. "Pickup confirmed" = the hook check
+passed (on any attempt). Training end: 65% of episodes finish the clip, 21% bag dropped, 12% gave up, 1.5% falls.
+
+| Test | Success | Pickup confirmed | Lifted ≥ 10 cm | Still hooked mid-carry | No fall | Gave up |
+|---|---|---|---|---|---|---|
+| Full task, clean | 31/320 (10%) | 200/320 | 128 | 32 | 263/320 | 105 |
+| Full task, randomized | 18/320 (6%) | 150/320 | 105 | 28 | 246/320 | 159 |
+| From `HANG_FROM` (bag on the hook), clean | 72/320 (23%) | 320 | 314 | 118 | 319/320 | 0 |
+| From `HANG_FROM`, randomized | 73/320 (23%) | 320 | 306 | 112 | 319/320 | 0 |
+
+Findings:
+- **The carry is now the bottleneck.** Even from a guaranteed hook only ≈ 36% still hold the bag mid-carry; the
+  wf bag slides off the hook during the walk (median set-down 0.4–1.1 m short of the spot). `bag_dropped` rose
+  during training from 10% to 21%.
+- **Retries barely help:** of 49 full-task successes, 41 were first-attempt; retries add ≈ 8. 33–50% of episodes
+  still give up after 5 retries. The retry pickup is a confirmed hook only 45–60% of the time overall.
+- **Falls from standing: ≈ 18–23%**, vs ≈ 0–3% in v8. They happen only in full-task episodes (long, with
+  rewinds), not from `HANG_FROM`.
+- Bag pushed > 5 cm before the pickup: 36/320 clean, 51/320 randomized.
+- Not comparable 1:1 with v8 (different bag), but the full-task success rate (10% clean) is no better than v8 on
+  the stand-in bag (15%).
+
+Files: `sim/step4_bag/results/v9b_final/` (JSONs, trajectories, `full_task_clean_1kg.mp4`,
+`full_task_clean_1kg_carry.mp4`), checkpoint `~/hcr_ckpt/step4_v9b_31898.pt`, logs `~/HCR/results_v9b/`.
+`render_rollout.py` now follows the trajectory's `frame` (the reference clock rewinds on retries).

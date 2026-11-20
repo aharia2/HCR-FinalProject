@@ -54,7 +54,7 @@ def main():
     az = float(np.degrees(np.arctan2(walk[1], walk[0]))) + 90
     k0 = int(round(float(R["t"][0]) / 0.02))                  # clip frame of the first sample (carry-only evals start at the lift)
     for k in range(T):
-        kr = min(k + k0, len(Qref) - 1)
+        kr = min(int(R["frame"][k]) if "frame" in R.files else k + k0, len(Qref) - 1)   # step 4 v9: clock rewinds on retries
         d_ref.qpos[:Qref.shape[1]] = Qref[kr]
         d_pol.qpos[:3] = R["root_pos"][k]
         d_pol.qpos[3:7] = R["root_quat_wxyz"][k]
