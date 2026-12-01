@@ -558,3 +558,30 @@ Smoke test, v9b `model_31898` unchanged on wft (32 envs, 1 kg): from standing 11
 carry-floor arm path). Both expected before fine-tuning.
 **v10 run:** started 2026-12-01 20:05 UTC from v9b `model_31898`, 6000 iterations, then the test matrix + failure
 videos; VM auto-shutdown.
+
+### v10 result (`model_37897`, 20:05–23:25 UTC; matrix to ≈ 23:45)
+
+320 trials per row (5 masses × 64). v9b (old 9 cm handle) in brackets.
+
+| Test | Success | Pickup confirmed | Hooked mid-carry (5 cm) | Placed upright in square | No "fall" |
+|---|---|---|---|---|---|
+| Full task, clean | 5/320 (31) | 75 (200) | 18 | 9 | 41 (263) |
+| Full task, randomized | 1/320 (18) | 94 (150) | 8 | 7 | 54 (246) |
+| From `HANG_FROM`, clean | **66/320 (72)** | 320 | **265** | 70 | 289 (319) |
+| From `HANG_FROM`, randomized | **71/320 (73)** | 320 | **266** | 77 | 302 (319) |
+
+- The carry works much better on the trapezium handle: 83% still hooked mid-carry (v9b, 3 cm metric: 37%). Remaining
+  carry failures: real slips mid-walk (`v10_clean_1kg_carry_slip.mp4`, frame ≈ 430) and set-downs off the spot
+  (1 kg: 63/64 lifted, 55/64 hooked mid-carry, set-down median **0.44 m** from the spot, 16/64 inside ±20 cm).
+- Full task collapsed: **87% "falls" at 2.2–2.6 s**, with the robot upright. These are anchor terminations. From
+  frame 0 the reference stands still until ≈ frame 80 and then walks −x; the robot creeps +x and then walks the
+  wrong way (0.8 m off the path at 2.4 s). v9b on wft (before any training) already did this (21/32); training did
+  not fix it because robolab's failure-weighted sampler starts episodes where failures happen (≈ frame 115), from
+  where the robot recovers, and almost never at frame 0. Cause of the initial creep: most likely the new target
+  observation (handle 11 cm higher) at the start pose.
+- The hang-spawn bug (bar 2 mm inside the hook) affected v10 *training* only; the eval used the fixed spawn.
+
+### v10b (launched 2026-12-01 23:50 UTC)
+
+From v10 `model_37897`, 6000 iterations, with the hang-spawn fix and `ZERO_FOCUS = 0.2` (20% of resets start at
+frame 0, the real start). Same rewards. Then the test matrix + failure videos; VM auto-shutdown.

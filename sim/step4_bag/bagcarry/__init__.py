@@ -67,6 +67,10 @@ ODO_DRIFT = float(os.environ.get("HCR_ODO_DRIFT", 0.03))   # per-episode odometr
 # v8: pickup practice. Missing the handle never terminates an episode, so robolab's failure-weighted start-time
 # sampling never favours the pickup. This fraction of resets starts shortly before the engage manoeuvre instead.
 PICK_FOCUS = 0.15        # v8 used 0.35: more pickups but weaker carry/set-down (see docs)
+# v10b: share of resets that start at frame 0, the real start. v10 (robolab's failure-weighted sampling) almost
+# never started there: from frame 0 the robot drifted while the reference stands still, then walked the wrong way
+# (0.8 m off the path at 2.4 s -> anchor termination in 87% of full-task evals).
+ZERO_FOCUS = float(os.environ.get("HCR_ZERO_FOCUS", 0.2))
 PICK_FOCUS_RANGE = (F["lift"] - 120, F["lift"] - 50)       # frames 152–222: walk-in end → just before "behind"
 # v9: retry. Frames of the hook-edited pickup (hook_edit.py PICK: start, behind, under, lift, rejoin).
 PICK = PLACE["hook_edit"]["PICK"]
@@ -278,6 +282,11 @@ class BagMotionCommand(MotionCommand):
             later = sel[torch.rand(len(sel), device=self.device) < RETRY_CURRICULUM]
             self.attempt[later] = torch.randint(1, MAX_RETRIES + 1, (len(later),), device=self.device)
             self.search_k[later] = self.attempt[later]
+        if ZERO_FOCUS > 0 and len(env_ids) > 0:
+            ids = torch.as_tensor(env_ids, device=self.device)
+            z0 = ids[torch.rand(len(ids), device=self.device) < ZERO_FOCUS]
+            self.time_steps[z0] = 0
+            self.attempt[z0] = 0; self.search_k[z0] = 0
 
     def _resample_command(self, env_ids):
         if isinstance(env_ids, slice):

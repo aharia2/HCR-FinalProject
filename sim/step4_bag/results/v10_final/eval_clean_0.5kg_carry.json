@@ -1,0 +1,49 @@
+{
+  "start": "lift",
+  "mode": "clean",
+  "mass_kg": 0.5,
+  "checkpoint": "/home/arya/roboparty_train/logs/rsl_rl/rpo_bagcarry/2026-12-01_20-05-19/model_37897.pt",
+  "num_envs": 64,
+  "success": "10/64",
+  "no_fall": "51/64",
+  "hooked_mid_carry": "40/64",
+  "lifted_10cm": "63/64",
+  "placed_upright_in_square": "13/64",
+  "standing_at_end": "62/64",
+  "max_bag_height_m": {
+    "median": 0.188,
+    "p10": 0.135
+  },
+  "pickup_confirmed": "64/64",
+  "gave_up": "0/64",
+  "finished_clip": "51/64",
+  "attempts_used_by_successes": {
+    "0": 10,
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0
+  },
+  "bag_pushed_5cm_before_pickup": "0/64",
+  "steps_run": 620,
+  "drop_dist_m_median": 0.312,
+  "fall_times_s": [
+    1.36,
+    1.38,
+    1.4,
+    1.44,
+    1.44,
+    1.48,
+    1.54,
+    1.62,
+    1.66,
+    1.66,
+    1.7,
+    1.7,
+    1.72
+  ],
+  "saved_env": 5,
+  "saved_env_success": true,
+  "saved_kind": "success"
+}
