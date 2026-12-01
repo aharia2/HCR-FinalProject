@@ -6,10 +6,12 @@ motion bag_pickup_IMG_0531_hook{suffix}.npz.
 
 Bag frame: origin on the floor under the box centre, x = handle bar axis (along the box width), z up.
   box      (width x, depth y, height z) [m]
-  post_x   handle posts at x = ±post_x (centre lines)
+  post_x   handle posts at x = ±post_x (centre lines) where they meet the box top
+  top_x    optional: posts at x = ±top_x at the bar (trapezium handle; default post_x = rectangle)
   bar_r    radius of the posts and the bar
   bar_z    height of the bar centre above the floor
 """
+import math
 import os
 
 PROFILES = {
@@ -19,6 +21,12 @@ PROFILES = {
     # Depth not measured: 17 cm assumed (standard grocery bag). Handle modelled rigid (the real one is paper).
     "wf": dict(box=(0.30, 0.17, 0.35), post_x=0.045, bar_r=0.004, bar_z=0.35 + 0.09 - 0.004, suffix="_wf",
                pick_push=0.05, drop_reach=0.37, carry_out=0.035),     # bag placed further out: the taller/deeper box hit the thigh
+    # step 4 v10 (2026-12-01, user's design): same Whole Foods box with a rigid TRAPEZIUM handle, wide base / narrow top.
+    # Posts start at the box's top corners (30 cm apart, centre lines 28 cm) and lean in to a 10 cm top bar 20 cm above
+    # the box (sides ≈ 66° from horizontal). The hook can enter low in the wide part; lifting slides the bar to the
+    # centre. Bar 1.6 cm thick (dowel/PVC): fits the hook's ≈ 2.3 cm deep C.
+    "wft": dict(box=(0.30, 0.17, 0.35), post_x=0.14, top_x=0.05, bar_r=0.008, bar_z=0.35 + 0.20, suffix="_wft",
+                pick_push=0.05, drop_reach=0.37, carry_out=0.035, carry_floor=0.06),   # bag >= 6 cm up during the carry
 }
 
 
@@ -28,11 +36,12 @@ def get(name=None):
 
 
 def urdf(g, mass=1.0):
-    bx, by, bz = g["box"]; px, r, zb = g["post_x"], g["bar_r"], g["bar_z"]
+    bx, by, bz = g["box"]; px, r, zb = g["post_x"], g["bar_r"], g["bar_z"]; tx = g.get("top_x", px)
     ixx = mass / 12 * (by ** 2 + bz ** 2); iyy = mass / 12 * (bx ** 2 + bz ** 2); izz = mass / 12 * (bx ** 2 + by ** 2)
-    pl = zb - bz
+    pl = math.hypot(zb - bz, px - tx); tilt = math.atan2(px - tx, zb - bz)      # post length, lean-in angle from vertical
     cyl = lambda x, z, l, rpy="0 0 0": f'<origin xyz="{x} 0 {z}" rpy="{rpy}"/><geometry><cylinder radius="{r}" length="{l}"/></geometry>'
-    parts = [cyl(-px, bz + pl / 2, pl), cyl(px, bz + pl / 2, pl), cyl(0, zb, 2 * px + 2 * r, "0 1.5707963 0")]
+    parts = [cyl(-(px + tx) / 2, (bz + zb) / 2, pl, f"0 {tilt:.6f} 0"), cyl((px + tx) / 2, (bz + zb) / 2, pl, f"0 {-tilt:.6f} 0"),
+             cyl(0, zb, 2 * tx + 2 * r, "0 1.5707963 0")]
     geo = "".join(f"\n    <collision>{p}</collision>\n    <visual>{p}</visual>" for p in parts)
     return f"""<?xml version="1.0"?>
 <!-- Shopping-bag model ({g['name']}) for the HCR bag-transfer task. Generated from sim/step4_bag/bag_profiles.py -->

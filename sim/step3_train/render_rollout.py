@@ -31,15 +31,15 @@ def main():
     has_bag = "bag_pos" in R.files
     if has_bag:   # add the bag (same geometry as sim/step4_bag/assets/bag.urdf) as a free body
         import json as _json, os as _os
-        G = _json.load(open(REPO / f"sim/step4_bag/bag_placement{'_wf' if _os.environ.get('HCR_BAG') == 'wf' else ''}.json"))["geometry"]
+        G = _json.load(open(REPO / f"sim/step4_bag/bag_placement{ {'wf': '_wf', 'wft': '_wft'}.get(_os.environ.get('HCR_BAG'), '')}.json"))["geometry"]
         xml = (REPO / "robot/mjcf/rpo_hook.xml").read_text().replace('meshdir="../meshes/"', f'meshdir="{REPO / "robot/meshes"}/"')
         spec = mujoco.MjSpec.from_string(xml)
         b = spec.worldbody.add_body(name="bag"); b.add_freejoint()
         bx, by, bz = G["box"]
         b.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[bx / 2, by / 2, bz / 2], pos=[0, 0, bz / 2], rgba=[0.3, 0.6, 0.3, 1], contype=0, conaffinity=0)
         for sx in (-1, 1):
-            b.add_geom(type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=[sx * G["post_x"], 0, bz, sx * G["post_x"], 0, G["bar_z"]], size=[G["bar_r"], 0, 0], rgba=[0.9, 0.9, 0.2, 1], contype=0, conaffinity=0)
-        b.add_geom(type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=[-G["post_x"], 0, G["bar_z"], G["post_x"], 0, G["bar_z"]], size=[G["bar_r"], 0, 0], rgba=[0.9, 0.9, 0.2, 1], contype=0, conaffinity=0)
+            b.add_geom(type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=[sx * G["post_x"], 0, bz, sx * G.get("top_x", G["post_x"]), 0, G["bar_z"]], size=[G["bar_r"], 0, 0], rgba=[0.9, 0.9, 0.2, 1], contype=0, conaffinity=0)
+        b.add_geom(type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=[-G.get("top_x", G["post_x"]), 0, G["bar_z"], G.get("top_x", G["post_x"]), 0, G["bar_z"]], size=[G["bar_r"], 0, 0], rgba=[0.9, 0.9, 0.2, 1], contype=0, conaffinity=0)
         model = spec.compile()
     d_ref, d_pol = mujoco.MjData(model), mujoco.MjData(model)
     mj_names = [str(n) for n in M["joint_names"]]

@@ -40,8 +40,9 @@ BASE_PLACEMENT = REPO / "sim/step4_bag/bag_placement.json"     # hook / fps fiel
 THROAT = np.array([0.19275, 0.0, -0.020])     # handle seat in right_elbow_yaw_link
 BOX = tuple(BAG["box"])
 POST_X, BAR_R, BAR_Z = BAG["post_x"], BAG["bar_r"], BAG["bar_z"]
-SEAT = -0.021                                  # throat z relative to the bar when the bar rests in the seat
-UNDER = -0.05                                  # throat 5 cm under the bar: hook tip (+2.3 cm) clears the bar (r 6 mm)
+TOP_X = BAG.get("top_x", POST_X)               # trapezium handle: posts lean in to ±TOP_X at the bar
+SEAT = -(0.015 + BAR_R)                        # throat z relative to the bar centre when the bar rests in the seat (r 6 mm: -2.1 cm)
+UNDER = -(0.044 + BAR_R)                       # throat under the bar: hook tip (+2.3 cm above the seat) clears it by 6 mm (r 6 mm: -5 cm)
 BACK_PICK, BACK_REL = 0.10, 0.09               # how far behind the bar the hook starts / ends (along the forearm)
 XFADE = 30                                     # frames of joint crossfade at the end of each edit
 SOFT = 0.9                                     # robolab soft joint-limit factor (reference stays inside it)
@@ -58,6 +59,11 @@ DROP_REACH = BAG.get("drop_reach", 0.33)       # set-down handle: this far in fr
 CARRY_OUT = BAG.get("carry_out", 0.0)          # carry: hook this far further OUT to the robot's right (bag clears thigh)
 CARRY_RAMP = 30
 PICK_PUSH = BAG.get("pick_push", 0.0)          # pickup handle moved this far further out along the forearm (thigh room)
+# Taller handles (wft): the reference hand keeps dropping for ≈ 70 frames after the lift (the human is still squatting),
+# which would push the bag into the floor. Keep the bag bottom >= CARRY_FLOOR above the floor from the lift to the
+# set-down (ramped in over FLOOR_RAMP frames after the lift and out before the touch-down).
+CARRY_FLOOR = BAG.get("carry_floor", None)
+FLOOR_RAMP = 25
 
 FREE = ["torso_joint", "right_arm_pitch_joint", "right_arm_roll_joint", "right_arm_yaw_joint",
         "right_elbow_pitch_joint", "right_elbow_yaw_joint"]
@@ -79,9 +85,9 @@ def build_model(with_bag=None):
         b.add_geom(name="bag_box", type=mujoco.mjtGeom.mjGEOM_BOX, size=[bx / 2, by / 2, bz / 2], pos=[0, 0, bz / 2])
         for sx in (-1, 1):
             b.add_geom(name=f"bag_post{sx:+d}", type=mujoco.mjtGeom.mjGEOM_CAPSULE,
-                       fromto=[sx * POST_X, 0, bz, sx * POST_X, 0, BAR_Z], size=[BAR_R, 0, 0])
+                       fromto=[sx * POST_X, 0, bz, sx * TOP_X, 0, BAR_Z], size=[BAR_R, 0, 0])
         b.add_geom(name="bag_bar", type=mujoco.mjtGeom.mjGEOM_CAPSULE,
-                   fromto=[-POST_X, 0, BAR_Z, POST_X, 0, BAR_Z], size=[BAR_R, 0, 0])
+                   fromto=[-TOP_X, 0, BAR_Z, TOP_X, 0, BAR_Z], size=[BAR_R, 0, 0])
     return spec.compile()
 
 
@@ -167,6 +173,17 @@ def main():
             s_ = minjerk(min(k - a, b - 1 - k) / CARRY_RAMP)
             tgt[k] = tgt[k] + s_ * CARRY_OUT * side              # on top of the pickup blend-back (tgt = P after it)
         edit[a:b] = True
+
+    if CARRY_FLOOR is not None:
+        a, b = PICK["lift"], REL["touch"]
+        seat_z = BAR_Z + SEAT
+        for k in range(a, b + 1):
+            ramp = minjerk(min((k - a) / FLOOR_RAMP, (b - k) / FLOOR_RAMP, 1.0))
+            tgt[k, 2] = max(tgt[k, 2], seat_z + ramp * CARRY_FLOOR)
+        zz = tgt[a:b + 1, 2].copy(); w = 9                       # smooth the kinks of the max()
+        pad = np.concatenate([np.full(w, zz[0]), zz, np.full(w, zz[-1])])
+        tgt[a:b + 1, 2] = np.maximum(np.convolve(pad, np.ones(2 * w + 1) / (2 * w + 1), "same")[w:-w], zz)
+        edit[a:b + 1] = True
 
     # --- IK: only waist + right arm move; joint limits shrunk to the soft limits ---
     lo, hi = m.jnt_range[:, 0].copy(), m.jnt_range[:, 1].copy()
@@ -258,7 +275,7 @@ def main():
     if BAG["name"] == "sim12" and PLACEMENT.exists() and not (PLACEMENT.parent / "bag_placement_v1.json").exists():
         shutil.copy(PLACEMENT, PLACEMENT.parent / "bag_placement_v1.json")
     old = json.loads(BASE_PLACEMENT.read_text())
-    old["geometry"] = dict(box=list(BOX), post_x=POST_X, bar_r=BAR_R, bar_z=BAR_Z, profile=BAG["name"])
+    old["geometry"] = dict(box=list(BOX), post_x=POST_X, top_x=TOP_X, bar_r=BAR_R, bar_z=BAR_Z, profile=BAG["name"])
     frames = dict(pickup_min=PICK["under"], lift=PICK["lift"], place_min=REL["touch"], release=REL["out"], total=T)
     new = dict(old, note="v2 (hook-edited reference, motion/step2_gmr/hook_edit.py): motion frame (add env origin); "
                           "yaw about +z of the bag x axis (= handle bar = forearm y at pickup/set-down)",

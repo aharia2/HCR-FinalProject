@@ -31,8 +31,8 @@ def main():
     bx, by, bz = H.BOX
     b.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[bx / 2, by / 2, bz / 2], pos=[0, 0, bz / 2], rgba=[0.3, 0.6, 0.3, 0.6], contype=0, conaffinity=0)
     for sx in (-1, 1):
-        b.add_geom(type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=[sx * H.POST_X, 0, bz, sx * H.POST_X, 0, H.BAR_Z], size=[H.BAR_R, 0, 0], rgba=[0.9, 0.9, 0.2, 1], contype=0, conaffinity=0)
-    b.add_geom(type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=[-H.POST_X, 0, H.BAR_Z, H.POST_X, 0, H.BAR_Z], size=[H.BAR_R, 0, 0], rgba=[0.9, 0.9, 0.2, 1], contype=0, conaffinity=0)
+        b.add_geom(type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=[sx * H.POST_X, 0, bz, sx * H.TOP_X, 0, H.BAR_Z], size=[H.BAR_R, 0, 0], rgba=[0.9, 0.9, 0.2, 1], contype=0, conaffinity=0)
+    b.add_geom(type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=[-H.TOP_X, 0, H.BAR_Z, H.TOP_X, 0, H.BAR_Z], size=[H.BAR_R, 0, 0], rgba=[0.9, 0.9, 0.2, 1], contype=0, conaffinity=0)
     m = spec.compile(); d = mujoco.MjData(m)
     site, fa = m.site("throat").id, m.body("right_elbow_yaw_link").id
 
