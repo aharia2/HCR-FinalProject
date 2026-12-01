@@ -319,7 +319,10 @@ class BagMotionCommand(MotionCommand):
             throat = p + quat_apply(q, self.throat_local.expand(len(ids), 3))
             hy = quat_apply(q, torch.tensor([0.0, 1.0, 0.0], device=self.device).expand(len(ids), 3))
             yaw[hang] = torch.atan2(hy[:, 1], hy[:, 0])
-            pos[hang] = throat - torch.tensor([0.0, 0.0, BAR_Z], device=self.device)
+            # v10 fix: the throat point is the bottom of the hook's C. v1–v9 put the bar CENTRE there, which only
+            # cleared the hook for the 4–6 mm bars; the 8 mm wft bar started 2 mm inside the hook and was knocked off
+            # at once (≈ 50% "bag dropped" in the first v10 run). Now the bar rests on the bottom of the C.
+            pos[hang] = throat - torch.tensor([0.0, 0.0, BAR_Z - PLACE["geometry"]["bar_r"]], device=self.device)
         pos[:, 2] += 0.002                                     # spawn just above the floor
         self.bag_spawn_xy[env_ids] = pos[:, :2]
         self.bag.write_root_pose_to_sim_index(root_pose=torch.cat([pos, yaw_quat_xyzw(yaw)], -1), env_ids=env_ids)
