@@ -106,7 +106,7 @@ def main(argv):
             h_up = torch.where(win & (c.bag_up_z > 0.8), h, torch.zeros_like(h))     # tipped bags do not count
             max_h = torch.where(alive, torch.maximum(max_h, h_up), max_h)
             at_mid = (k == mid) & ~seen_mid
-            hooked_mid |= at_mid & alive & ((c.robot_throat_w - c.bar_w).norm(dim=-1) < 0.03)
+            hooked_mid |= at_mid & alive & ((c.robot_throat_w - c.bar_w).norm(dim=-1) < 0.05)   # v10: 3 -> 5 cm (= the task's pickup check)
             seen_mid |= at_mid
             slide = (c.bag_pos_w[:, :2] - c.bag_spawn_xy).norm(dim=-1)
             pushed = torch.where(alive & ~c.confirmed & (h < 0.02), torch.maximum(pushed, slide), pushed)

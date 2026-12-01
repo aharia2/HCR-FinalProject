@@ -143,7 +143,7 @@ class BagMotionCommand(MotionCommand):
         after = torch.nonzero(z[F["lift"]:] >= z[F["lift"]] + CHECK_RISE).flatten()
         self.check_frame = int(F["lift"] + after[0]) if len(after) else F["lift"] + 60
         # v9b: where the bag bottom would be if it hung seated on the reference hook (throat 2 cm below the bar centre)
-        self.ref_bottom = z + 0.02 - BAR_Z
+        self.ref_bottom = z - PLACE["hook_edit"]["SEAT"] - BAR_Z      # bag bottom in the reference (v10: seat from the profile)
         up = torch.nonzero((torch.arange(len(z), device=dev) >= self.check_frame) & (self.ref_bottom >= 0.06)).flatten()
         self.hang_from = int(up[0]) if len(up) else self.check_frame + 15
         assert RETRY_FRAME < F["lift"] < self.check_frame < PICK["rejoin"] + 60, (RETRY_FRAME, self.check_frame)
@@ -399,6 +399,13 @@ def bag_dropped(env):
             & (c.time_steps < F["place_min"]))
 
 
+def bag_relifted(env):
+    """v10: after the release the bag must stay on the floor. v9b failure: the hook did not come free at the
+    set-down, the rising arm lifted the bag again and threw it ~1 m."""
+    c = _cmd(env)
+    return (c.bag_height > 0.03).float() * _window(c, F["release"] + 10, 10 ** 9)
+
+
 def hook_to_cmd(env, std: float, windows: tuple):
     """v9: hook throat to the reference hook path SHIFTED to the commanded handle (known placement + odometry error +
     search offset). Before confirmation only."""
@@ -507,7 +514,8 @@ class RPOBagCarryEnvCfg(RPOBagMimicEnvCfg):
         self.rewards.retry_cost = RewTerm(func=retry_cost, weight=-4.0)
         self.rewards.bag_disturbed = RewTerm(func=bag_disturbed, weight=-2.0)
         self.rewards.bag_lifted = RewTerm(func=bag_lifted, weight=4.0, params={"height": 0.15})
-        self.rewards.bag_placed = RewTerm(func=bag_placed, weight=1.0, params={"std": 0.2})
+        self.rewards.bag_placed = RewTerm(func=bag_placed, weight=4.0, params={"std": 0.2})          # v10: 1 -> 4
+        self.rewards.bag_relifted = RewTerm(func=bag_relifted, weight=-20.0)                           # v10: -0.4/step
         self.rewards.bag_knocked_over = RewTerm(func=bag_knocked_over, weight=-1.0)
         self.terminations.bag_dropped = DoneTerm(func=bag_dropped)
         self.terminations.sim_unstable = DoneTerm(func=sim_unstable)

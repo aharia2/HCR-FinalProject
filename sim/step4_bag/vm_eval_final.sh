@@ -15,5 +15,11 @@ for S in zero lift; do for M in clean randomized; do for K in 0.5 1 1.25 1.5 2; 
     --out=$HOME/eval_final > ~/eval_final_run.log 2>&1
   echo "$S $M $K: $(grep RESULT ~/eval_final_run.log | cut -c1-60)"
 done; done; done
+for KIND in slip gaveup fell; do S=zero; [ $KIND = slip ] && S=lift      # v10: failure trajectories for videos
+  HCR_SAVE=$KIND PYTHONPATH=~/hcr/sim/step3_train:~/hcr/sim/step4_bag timeout 1200 python ~/hcr/sim/step4_bag/eval_bagcarry.py \
+    --task=RPO-BagCarry --num_envs=64 --viz=none --checkpoint="$CK" --mass=1 --mode=clean --start=$S \
+    --out=$HOME/eval_final/fail > ~/eval_final_run.log 2>&1
+  echo "fail $KIND: $(grep -o '"saved_kind": "[a-z]*"' ~/eval_final_run.log)"
+done
 echo "ALL DONE $(date -u)"
 sudo shutdown -c; sudo shutdown -h +15

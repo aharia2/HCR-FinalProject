@@ -534,3 +534,27 @@ Files: `sim/step4_bag/results/v9b_final/` (JSONs, trajectories, `full_task_clean
 Failure videos (`HCR_SAVE=slip|gaveup|fell` in `eval_bagcarry.py`, `vm_eval_failures.sh`, 1 kg clean):
 `failure_clean_1kg_carry_slip.mp4` (no unhook at the set-down, bag re-lifted and thrown), `failure_clean_1kg_gaveup.mp4`
 (5 missed retries, bag lifted ≤ 6 cm), `failure_clean_1kg_fell.mp4` (fall during a retry pickup).
+
+## v10: trapezium handle (2026-12-01)
+
+User's design: the same Whole Foods box with a rigid **trapezium handle**: posts from the box's top corners
+(30 cm apart) leaning in to a 10 cm top bar 20 cm above the box (bar at 55 cm, 1.6 cm thick). Profile
+`HCR_BAG=wft`. Why: the wide lower opening tolerates sideways error, lifting slides the bar to the centre of the
+hook, and the taller opening gives room to slide in and back out (v9b's main failures: missed pickups, and the hook
+not coming free at the set-down).
+
+Motion re-fit (`hook_edit.py`, `HCR_BAG=wft`): IK p95 0.3 mm, within the soft limits, no faster than the original.
+Closest hook-to-bar approach 1 cm. New: `carry_floor` (bag ≥ 6 cm up from the lift to the set-down). The reference
+hand keeps dropping for ≈ 70 frames after the lift (the human is still squatting), which with the 11 cm taller handle
+would have pushed the bag 14 cm into the floor. Carry: bag bottom ≈ 25 cm up, ≈ 10 cm from the legs. `SEAT`/`UNDER`
+now follow the bar radius. The legs are unchanged, so the robot still squats as deep as in the video.
+
+Training changes: `bag_relifted` (−20, bag above 3 cm after release + 10 frames), `bag_placed` 1 → 4,
+`HCR_MAX_RETRIES=2`, eval "hooked mid-carry" 3 → 5 cm (= the pickup check), failure trajectories saved at the end of
+the eval matrix. Handle-size randomization is not done (needs per-env bag assets).
+
+Smoke test, v9b `model_31898` unchanged on wft (32 envs, 1 kg): from standing 11/32 no fall (same code on wf:
+25/32); from `HANG_FROM` (294) the bag comes off at once (the arm follows the old reference, not the new
+carry-floor arm path). Both expected before fine-tuning.
+**v10 run:** started 2026-12-01 20:05 UTC from v9b `model_31898`, 6000 iterations, then the test matrix + failure
+videos; VM auto-shutdown.
