@@ -31,7 +31,8 @@ def main():
     has_bag = "bag_pos" in R.files
     if has_bag:   # add the bag (same geometry as sim/step4_bag/assets/bag.urdf) as a free body
         import json as _json, os as _os
-        G = _json.load(open(REPO / f"sim/step4_bag/bag_placement{ {'wf': '_wf', 'wft': '_wft'}.get(_os.environ.get('HCR_BAG'), '')}.json"))["geometry"]
+        import sys as _sys; _sys.path.insert(0, str(REPO / "sim/step4_bag")); import bag_profiles as _bp
+        G = _json.load(open(REPO / f"sim/step4_bag/bag_placement{_bp.get()['suffix']}.json"))["geometry"]
         xml = (REPO / "robot/mjcf/rpo_hook.xml").read_text().replace('meshdir="../meshes/"', f'meshdir="{REPO / "robot/meshes"}/"')
         spec = mujoco.MjSpec.from_string(xml)
         b = spec.worldbody.add_body(name="bag"); b.add_freejoint()

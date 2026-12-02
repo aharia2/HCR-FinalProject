@@ -27,6 +27,10 @@ PROFILES = {
     # centre. Bar 1.6 cm thick (dowel/PVC): fits the hook's ≈ 2.3 cm deep C.
     "wft": dict(box=(0.30, 0.17, 0.35), post_x=0.14, top_x=0.05, bar_r=0.008, bar_z=0.35 + 0.20, suffix="_wft",
                 pick_push=0.05, drop_reach=0.37, carry_out=0.035, carry_floor=0.06),   # bag >= 6 cm up during the carry
+    # step 4 v11 (2026-12-02): same bag as wft, reference motion 1.5x slower (motion/step2_gmr/slow_motion.py) so the
+    # bag swings less. "slow" scales every frame-count constant in the task (bagcarry.fr).
+    "wfts": dict(box=(0.30, 0.17, 0.35), post_x=0.14, top_x=0.05, bar_r=0.008, bar_z=0.35 + 0.20, suffix="_wfts",
+                 pick_push=0.05, drop_reach=0.37, carry_out=0.035, carry_floor=0.06, slow=1.5, slow_from="wft"),
 }
 
 

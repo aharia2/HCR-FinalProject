@@ -1,0 +1,84 @@
+{
+  "note": "v2 (hook-edited reference, motion/step2_gmr/hook_edit.py): motion frame (add env origin); yaw about +z of the bag x axis (= handle bar = forearm y at pickup/set-down) | v11: wft reference slowed x1.5 (motion/step2_gmr/slow_motion.py)",
+  "fps": 50,
+  "frames": {
+    "pickup_min": 387,
+    "lift": 408,
+    "place_min": 1008,
+    "release": 1072,
+    "total": 1365
+  },
+  "times_s": {
+    "pickup_min": 7.74,
+    "lift": 8.16,
+    "place_min": 20.16,
+    "release": 21.45
+  },
+  "start": {
+    "pos": [
+      -0.9684635264231075,
+      -0.0637447776197579,
+      0.0
+    ],
+    "yaw": -1.2591277669180863
+  },
+  "drop": {
+    "pos": [
+      -2.2680456518951964,
+      0.7717518155613222,
+      0.0
+    ],
+    "yaw": -1.9442070384429446
+  },
+  "geometry": {
+    "box": [
+      0.3,
+      0.17,
+      0.35
+    ],
+    "post_x": 0.14,
+    "top_x": 0.05,
+    "bar_r": 0.008,
+    "bar_z": 0.55,
+    "profile": "wfts"
+  },
+  "hook": {
+    "throat_in_hook_link": [
+      0.06,
+      0.0,
+      -0.02
+    ],
+    "hook_mount_x_in_forearm": 0.13275,
+    "throat_in_forearm": [
+      0.19275,
+      0.0,
+      -0.02
+    ]
+  },
+  "reference_throat_z": {
+    "pickup": 0.527,
+    "place": 0.527
+  },
+  "hook_edit": {
+    "PICK": {
+      "start": 306,
+      "behind": 357,
+      "under": 387,
+      "lift": 408,
+      "rejoin": 465
+    },
+    "REL": {
+      "start": 922,
+      "touch": 1008,
+      "drop": 1038,
+      "out": 1072,
+      "up": 1102,
+      "rejoin": 1155
+    },
+    "UNDER": -0.052,
+    "SEAT": -0.023,
+    "BACK_PICK": 0.1,
+    "BACK_REL": 0.09
+  },
+  "slow": 1.5
+}

@@ -606,3 +606,31 @@ frame 0, the real start). Same rewards. Then the test matrix + failure videos; V
 - Videos (`results/v10b_final/`): `v10b_clean_1kg.mp4` (success), `v10b_slip.mp4`, `v10b_fell.mp4`,
   `v10b_gaveup.mp4`. Checkpoint kept locally at `~/hcr_ckpt/step4_v10b_43896.pt`.
 - Cost ≈ $9 (training + matrix) + $0.15 (fetch).
+
+### Re-check of v10b against the videos (2026-12-02)
+
+The user: "this model sucks". The frames agree. The v10b 1 kg "success" swings the bag (tilt up to 31°, bag at 1.3 m/s
+while walking at ~0.3 m/s) and FLINGS it at the release (2.3 m/s). It counts only because it landed upright in the
+square. Joint limits were never measured. Checked on the saved v10b runs against `robot/urdf/rpo_hook.urdf`:
+left ankle pitch past its HARD limit for 46–86 steps per run (deep squat), hip pitch at its limit, and arm joints
+above their 8 rad/s speed limit (up to 57 rad/s in the "fall" run). The reference motion itself stays inside 90% of
+every position limit and every speed limit, so the policy causes these.
+
+## v11: fresh policy, safety first, calm bag (launched 2026-12-02 19:00 UTC)
+
+User priorities (2026-12-02): (1) never fall, obey all joint limits, close to 100% of the time; (2) then pick up,
+carry and set the bag down GENTLY; slower motion is fine; minimise bag motion. Trained FROM SCRATCH (no checkpoint)
+so none of v10b's habits carry over.
+
+- **Slower reference:** `HCR_BAG=wfts` = wft bag, reference 1.5× slower (`motion/step2_gmr/slow_motion.py`):
+  18.2 s → 27.3 s, peak joint speed 6.0 → 3.9 rad/s. All frame constants in the task scale with it (`bagcarry.fr`).
+- **Safety terms:** real-fall termination (base below 0.28 m or tilted > 45°; reference: 0.41–0.78 m, ≤ 12°),
+  fall penalty −30 → −50 per fall (now above the pickup bonus), soft (90%) position-limit penalty −10 → −100,
+  new HARD position-limit penalty (−2000 × rad over), joint-speed penalty above 90% of the actuator limit.
+- **Calm-bag terms** (while the bag is on the hook): swing rate (roll/pitch angular velocity²), tilt, bag
+  velocity relative to the forearm; at the set-down: landing speed above 0.15 m/s, any bag motion after the release.
+- **Eval:** new `safe` (no fall of any kind, no hard-limit excess > 0.005 rad, no joint above its speed limit) and
+  `gentle_success` (success AND safe AND bag tilt ≤ 20° while carried, landing ≤ 0.5 m/s, bag ≤ 0.2 m/s after the
+  release), plus percentiles of each. The old `success` is kept for comparison.
+- Run: 20000 iterations (≈ 2.1 s each, ≈ 11.7 h), then the test matrix, then VM auto-shutdown. Expected done
+  ≈ 07:45 UTC 2026-12-03. Cost ≈ $22.

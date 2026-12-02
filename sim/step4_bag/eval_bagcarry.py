@@ -8,6 +8,10 @@ the carry window, bag hooked (handle within 3 cm of the throat at mid-carry), fi
 floor, distance to the set-down spot). Success = no fall AND lifted >= 10 cm AND placed upright within a 0.4 m
 square (|dx|,|dy| <= 0.2 m) AND robot standing at the end. Saves env 0's robot + bag trajectory for rendering.
 
+v11: "safe" = no fall of any kind, no hard joint position limit (> 0.005 rad), no joint speed above its limit;
+"gentle_success" = success AND safe AND calm bag (tilt while carried <= 20 deg, landing <= 0.5 m/s, bag still
+(<= 0.2 m/s) after the release). The old "success" counted bags flung off the hook that landed upright.
+
 v9 (retry): the reference clock can rewind (retries) and hold (gave up), so the loop runs in real time until every
 env has finished the clip, given up and stood for 1 s, or fallen. Extra results: pickups confirmed, attempts used,
 gave up, bag pushed > 5 cm while not on the hook.
@@ -34,6 +38,7 @@ from isaaclab_rl.entrypoints.common import add_common_play_args, apply_env_overr
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, check_rsl_rl_version, create_rsl_rl_runner, handle_deprecated_rsl_rl_cfg
 
 F = bagcarry.F
+fr = bagcarry.fr
 
 
 def main(argv):
@@ -91,6 +96,11 @@ def main(argv):
         seen_mid = torch.zeros(N, dtype=torch.bool, device=U.device)
         pushed = torch.zeros(N, device=U.device)      # max bag slide on the floor while not on the hook
         mid = (F["lift"] + F["place_min"]) // 2
+        # v11: safety + calm-bag metrics
+        z = lambda: torch.zeros(N, device=U.device)
+        real_fell = torch.zeros(N, dtype=torch.bool, device=U.device)
+        hard_max, soft_max, vel_max = z(), z(), z()       # worst joint-limit excess per env [rad, rad, rad/s]
+        tilt_max, swing_max, land_max, after_max = z(), z(), z(), z()
         traj = {k: [] for k in ("t", "frame", "root_pos", "root_quat_wxyz", "joint_pos", "bag_pos", "bag_quat_wxyz",
                                 "bag_height", "hook_bar_dist")}
         for j in range(T):
@@ -100,14 +110,25 @@ def main(argv):
             to = extras.get("time_outs", torch.zeros_like(dones)).bool()
             fell = dones.bool() & ~to & alive
             fell_at[fell] = j
+            real_fell |= fell & U.termination_manager.get_term("real_fall").bool()
             alive &= ~dones.bool()
             h = c.bag_height
-            win = (k >= F["lift"] + 20) & (k < F["place_min"] - 20) & c.confirmed
+            win = (k >= F["lift"] + fr(20)) & (k < F["place_min"] - fr(20)) & c.confirmed
             h_up = torch.where(win & (c.bag_up_z > 0.8), h, torch.zeros_like(h))     # tipped bags do not count
             max_h = torch.where(alive, torch.maximum(max_h, h_up), max_h)
             at_mid = (k == mid) & ~seen_mid
             hooked_mid |= at_mid & alive & ((c.robot_throat_w - c.bar_w).norm(dim=-1) < 0.05)   # v10: 3 -> 5 cm (= the task's pickup check)
             seen_mid |= at_mid
+            upd = lambda acc, v, m=alive: torch.where(m, torch.maximum(acc, v), acc)
+            hard_max = upd(hard_max, bagcarry.joint_hard_limit(U))
+            soft_max = upd(soft_max, bagcarry.joint_soft_limit(U))
+            vel_max = upd(vel_max, bagcarry.joint_vel_over(U, 1.0))
+            hk = alive & bagcarry._hooked(c)
+            tilt_max = upd(tilt_max, torch.rad2deg(torch.acos(c.bag_up_z.clamp(-1, 1))), hk)
+            swing_max = upd(swing_max, bagcarry._t(c.bag.data.root_ang_vel_w)[:, :2].norm(dim=-1), hk)
+            land_max = upd(land_max, bagcarry.bag_hard_landing(U) + 0.15 * (bagcarry.bag_hard_landing(U) > 0))
+            aft = alive & (k >= F["release"] + fr(25))
+            after_max = upd(after_max, bagcarry._t(c.bag.data.root_lin_vel_w).norm(dim=-1), aft)
             slide = (c.bag_pos_w[:, :2] - c.bag_spawn_xy).norm(dim=-1)
             pushed = torch.where(alive & ~c.confirmed & (h < 0.02), torch.maximum(pushed, slide), pushed)
             # all envs are recorded; the first successful env (else env 0) is saved for rendering
@@ -129,9 +150,21 @@ def main(argv):
         standing = robot.data.root_pos_w.torch[:, 2] - org[:, 2] > 0.5
         lifted = max_h >= 0.10
         success = alive & lifted & placed & standing
+        # v11: safety = no fall of any kind, no hard position limit (> 0.005 rad), no velocity above the limit
+        safe = alive & (hard_max <= 0.005) & (vel_max <= 0.0)
+        calm = (tilt_max <= 20.0) & (land_max <= 0.5) & (after_max <= 0.2)
+        gentle = success & safe & calm
+        q = lambda x, p: round(float(x.quantile(p)), 3)
         f = lambda x: f"{int(x.sum())}/{N}"
         res = dict(start=args.start, mode=args.mode, mass_kg=args.mass, checkpoint=args.checkpoint, num_envs=N,
-                   success=f(success), no_fall=f(alive), hooked_mid_carry=f(hooked_mid), lifted_10cm=f(lifted),
+                   success=f(success), gentle_success=f(gentle), safe=f(safe), no_fall=f(alive),
+                   no_real_fall=f(~real_fell), no_hard_joint_limit=f(hard_max <= 0.005),
+                   no_soft_joint_limit=f(soft_max <= 0.0), no_joint_vel_over_limit=f(vel_max <= 0.0),
+                   calm_bag=f(calm), bag_tilt_carry_deg=dict(median=q(tilt_max, 0.5), p90=q(tilt_max, 0.9)),
+                   bag_swing_rate_rad_s=dict(median=q(swing_max, 0.5), p90=q(swing_max, 0.9)),
+                   bag_landing_speed_m_s=dict(median=q(land_max, 0.5), p90=q(land_max, 0.9)),
+                   bag_speed_after_release_m_s=dict(median=q(after_max, 0.5), p90=q(after_max, 0.9)),
+                   joint_hard_excess_rad_p90=q(hard_max, 0.9), joint_vel_excess_rad_s_p90=q(vel_max, 0.9), hooked_mid_carry=f(hooked_mid), lifted_10cm=f(lifted),
                    placed_upright_in_square=f(placed), standing_at_end=f(standing),
                    max_bag_height_m=dict(median=round(float(max_h.median()), 3), p10=round(float(max_h.quantile(0.1)), 3)),
                    pickup_confirmed=f(c.confirmed), gave_up=f(c.gave_up), finished_clip=f(c.clip_done),
