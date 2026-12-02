@@ -79,6 +79,9 @@ PICK_FOCUS = 0.15        # v8 used 0.35: more pickups but weaker carry/set-down 
 # never started there: from frame 0 the robot drifted while the reference stands still, then walked the wrong way
 # (0.8 m off the path at 2.4 s -> anchor termination in 87% of full-task evals).
 ZERO_FOCUS = float(os.environ.get("HCR_ZERO_FOCUS", 0.2))
+# v11b: share of resets that start just after the lift with the bag already on the hook (carry practice). At v11
+# iteration 4800 the bag slid off within 1–2 s of every pickup (0/64 still hooked mid-carry).
+HANG_FOCUS = float(os.environ.get("HCR_HANG_FOCUS", 0.15))
 PICK_FOCUS_RANGE = (F["lift"] - fr(120), F["lift"] - fr(50))       # frames 152–222: walk-in end → just before "behind"
 # v9: retry. Frames of the hook-edited pickup (hook_edit.py PICK: start, behind, under, lift, rejoin).
 PICK = PLACE["hook_edit"]["PICK"]
@@ -290,6 +293,11 @@ class BagMotionCommand(MotionCommand):
             later = sel[torch.rand(len(sel), device=self.device) < RETRY_CURRICULUM]
             self.attempt[later] = torch.randint(1, MAX_RETRIES + 1, (len(later),), device=self.device)
             self.search_k[later] = self.attempt[later]
+        if HANG_FOCUS > 0 and len(env_ids) > 0:
+            ids = torch.as_tensor(env_ids, device=self.device)
+            hf = ids[torch.rand(len(ids), device=self.device) < HANG_FOCUS]
+            self.time_steps[hf] = torch.randint(self.hang_from, self.hang_from + fr(80), (len(hf),), device=self.device)
+            self.attempt[hf] = 0; self.search_k[hf] = 0
         if ZERO_FOCUS > 0 and len(env_ids) > 0:
             ids = torch.as_tensor(env_ids, device=self.device)
             z0 = ids[torch.rand(len(ids), device=self.device) < ZERO_FOCUS]
@@ -466,6 +474,15 @@ def fell(env):
     return (out > 0).float()
 
 
+def bag_drop_penalty(env):
+    """v11b: 1 on the step the episode ends because the carried bag was dropped. v11 had no drop penalty while the
+    calm-bag terms penalise a bag ON the hook, so dropping it was the cheapest way to stop those penalties."""
+    tm = env.termination_manager
+    if "bag_dropped" not in tm.active_terms:
+        return torch.zeros(env.num_envs, device=env.device)
+    return tm.get_term("bag_dropped").float()
+
+
 def motion_done(env):
     """v9 episodes can last much longer than the clip (retries), so end them shortly after the clip ends."""
     c = _cmd(env)
@@ -632,6 +649,7 @@ class RPOBagCarryEnvCfg(RPOBagMimicEnvCfg):
         self.rewards.bag_hard_landing = RewTerm(func=bag_hard_landing, weight=-20.0)   # 1 m/s -> -0.34/step
         self.rewards.bag_moving_after_release = RewTerm(func=bag_moving_after_release, weight=-10.0)
         self.terminations.bag_dropped = DoneTerm(func=bag_dropped)
+        self.rewards.bag_drop_penalty = RewTerm(func=bag_drop_penalty, weight=-2500.0)   # v11b: -50 once, = a fall
         self.terminations.sim_unstable = DoneTerm(func=sim_unstable)
         self.terminations.motion_done = DoneTerm(func=motion_done, time_out=True)
         self.terminations.gave_up_done = DoneTerm(func=gave_up_done, time_out=True)

@@ -634,3 +634,16 @@ so none of v10b's habits carry over.
   release), plus percentiles of each. The old `success` is kept for comparison.
 - Run: 20000 iterations (≈ 2.1 s each, ≈ 11.7 h), then the test matrix, then VM auto-shutdown. Expected done
   ≈ 07:45 UTC 2026-12-03. Cost ≈ $22.
+
+### v11 check at iteration 4800, and the v11b fix (2026-12-02 22:01 UTC)
+
+1 kg, clean, 64 runs: whole task **64/64 no real fall**, 59/64 no hard joint-limit hit, 50/64 no speed-limit
+excess, pickup confirmed 38/64, but **0/64 still hooked mid-carry** and 0/64 success. From the hang start: bag tilts
+to ~88° and slides off within 1–2 s. Training: real falls 3.7% → 0.7% of episode endings, but bag drops rose
+steadily to 74%. Cause (my design error): the calm-bag penalties apply only while the bag is on the hook, and a drop
+had no penalty, so dropping the bag was the cheapest way to stop them.
+
+v11b (resumed from v11 `model_5000`, 15000 more iterations to the planned 20000):
+- `bag_drop_penalty`: −50 once when the episode ends with a dropped bag (same as a fall).
+- `HANG_FOCUS = 0.15`: 15% of resets start just after the lift with the bag on the hook (carry practice).
+Expected done ≈ 07:15 UTC 2026-12-03, test matrix ≈ 08:15 UTC. Total v11 + v11b cost ≈ $23.
