@@ -585,3 +585,24 @@ videos; VM auto-shutdown.
 
 From v10 `model_37897`, 6000 iterations, with the hang-spawn fix and `ZERO_FOCUS = 0.2` (20% of resets start at
 frame 0, the real start). Same rewards. Then the test matrix + failure videos; VM auto-shutdown.
+
+### v10b result (`model_43896`, 23:50–03:20 UTC; matrix done 03:42, VM stopped)
+
+320 trials per row (5 masses × 64). v10 in brackets.
+
+| Test | Success | No "fall" | Pickup confirmed | Hooked mid-carry (5 cm) | Gave up | Bag pushed before pickup |
+|---|---|---|---|---|---|---|
+| Full task, clean | **65/320 (5)** | **305 (41)** | 279 (75) | 126 | 28 | 18 |
+| Full task, randomized | **49/320 (1)** | **273 (54)** | 247 (94) | 149 | 30 | 29 |
+| From `HANG_FROM`, clean | **106/320 (66)** | 317 (289) | 320 | 223 (265) | 0 | 0 |
+| From `HANG_FROM`, randomized | **84/320 (71)** | 300 (302) | 320 | 225 (266) | 0 | 0 |
+
+- `ZERO_FOCUS` fixed the walk-in drift: 95% of full-task runs stay up (v10: 13%), 87% confirm the pickup.
+  Best full task so far (v9b: 31/320 clean).
+- Carry (from `HANG_FROM`) up to 33% clean. Success by mass (clean, full / carry): 0.5 kg 11/13, 1 kg 10/26,
+  1.25 kg 19/18, 1.5 kg 13/24, 2 kg 12/25 (of 64).
+- Main loss now **after** the pickup: only ~45% of full-task runs are still hooked mid-carry, and set-downs land a
+  median 0.27–0.43 m from the spot (success needs inside the square). Training `bag_dropped` stayed ≈ 0.5.
+- Videos (`results/v10b_final/`): `v10b_clean_1kg.mp4` (success), `v10b_slip.mp4`, `v10b_fell.mp4`,
+  `v10b_gaveup.mp4`. Checkpoint kept locally at `~/hcr_ckpt/step4_v10b_43896.pt`.
+- Cost ≈ $9 (training + matrix) + $0.15 (fetch).
