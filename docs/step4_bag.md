@@ -647,3 +647,29 @@ v11b (resumed from v11 `model_5000`, 15000 more iterations to the planned 20000)
 - `bag_drop_penalty`: −50 once when the episode ends with a dropped bag (same as a fall).
 - `HANG_FOCUS = 0.15`: 15% of resets start just after the lift with the bag on the hook (carry practice).
 Expected done ≈ 07:15 UTC 2026-12-03, test matrix ≈ 08:15 UTC. Total v11 + v11b cost ≈ $23.
+
+### v11b result (`model_13000`; training crashed at iteration 13011, tests 03:02–03:32 UTC 2026-12-03)
+
+Training stopped at 13011/20000. One step's reward exploded (mean reward −1.3e31, a finite but huge value that the
+NaN guard does not catch), PPO's action std went negative and rsl_rl raised "normal expects all elements of
+std >= 0.0". The test matrix ran on `model_13000`. Mean reward had been flat at −50 to −60 since ~iteration 7000.
+
+320 trials per row (5 masses × 64):
+
+| Test | Success | No real fall | No hard joint-limit hit | Safe* | Pickup confirmed | Gave up | Hooked mid-carry |
+|---|---|---|---|---|---|---|---|
+| Full task, clean | **0** | **320** | 310 | 97 | 60 | 161 | 4 |
+| Full task, randomized | **0** | **320** | 292 | 93 | 98 | 174 | 4 |
+| From `HANG_FROM`, clean | **0** | 320 | 319 | 1 | 320 | 0 | 202 |
+| From `HANG_FROM`, randomized | **0** | 318 | 301 | 36 | 320 | 0 | 130 |
+
+*Safe = no termination of any kind (also deviation from the reference), no hard-limit hit, no joint over its speed limit.
+
+- Safety goal partly met: **no real falls** (640/640 full-task runs) and hard joint limits respected in 94%.
+  Speed limits are still exceeded in 28–48% of runs, and half the runs end on reference-deviation terminations.
+- Task goal failed: the policy learned to **give up** (about half the full-task runs stand still after the
+  missed pickups). With the drop penalty, carry penalties and joint penalties, standing still was the safest
+  return. When the bag does start on the hook, it stays on mid-carry in 63% of runs (clean), but it swings
+  (median tilt 27–35°), lands at 0.5–0.65 m/s, and the robot does not reach the set-down spot (bag 1.5 m away).
+- Conclusion: learning everything at once from scratch with heavy penalties did not work in 13000 iterations.
+- Cost: v11 + v11b ≈ $15 (VM 19:00–03:47 UTC) + $0.30 fetch.

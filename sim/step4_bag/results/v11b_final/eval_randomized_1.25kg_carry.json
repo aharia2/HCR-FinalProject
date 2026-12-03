@@ -1,0 +1,91 @@
+{
+  "start": "lift",
+  "mode": "randomized",
+  "mass_kg": 1.25,
+  "checkpoint": "/home/arya/roboparty_train/logs/rsl_rl/rpo_bagcarry/2026-12-02_22-01-00/model_13000.pt",
+  "num_envs": 64,
+  "success": "0/64",
+  "gentle_success": "0/64",
+  "safe": "13/64",
+  "no_fall": "34/64",
+  "no_real_fall": "63/64",
+  "no_hard_joint_limit": "60/64",
+  "no_soft_joint_limit": "6/64",
+  "no_joint_vel_over_limit": "35/64",
+  "calm_bag": "2/64",
+  "bag_tilt_carry_deg": {
+    "median": 34.923,
+    "p90": 93.74
+  },
+  "bag_swing_rate_rad_s": {
+    "median": 3.259,
+    "p90": 7.644
+  },
+  "bag_landing_speed_m_s": {
+    "median": 0.586,
+    "p90": 0.675
+  },
+  "bag_speed_after_release_m_s": {
+    "median": 0.0,
+    "p90": 0.757
+  },
+  "joint_hard_excess_rad_p90": 0.0,
+  "joint_vel_excess_rad_s_p90": 2.501,
+  "hooked_mid_carry": "26/64",
+  "lifted_10cm": "17/64",
+  "placed_upright_in_square": "1/64",
+  "standing_at_end": "63/64",
+  "max_bag_height_m": {
+    "median": 0.068,
+    "p10": 0.044
+  },
+  "pickup_confirmed": "64/64",
+  "gave_up": "0/64",
+  "finished_clip": "34/64",
+  "attempts_used_by_successes": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0
+  },
+  "bag_pushed_5cm_before_pickup": "0/64",
+  "steps_run": 928,
+  "drop_dist_m_median": 1.268,
+  "fall_times_s": [
+    5.06,
+    6.68,
+    7.04,
+    7.08,
+    7.26,
+    7.34,
+    7.4,
+    7.44,
+    7.44,
+    7.46,
+    7.46,
+    7.5,
+    7.5,
+    7.5,
+    7.64,
+    7.64,
+    7.66,
+    7.66,
+    7.66,
+    7.7,
+    7.8,
+    7.8,
+    7.82,
+    8.2,
+    8.46,
+    8.68,
+    8.78,
+    8.98,
+    12.8,
+    17.1
+  ],
+  "saved_env": 0,
+  "saved_env_success": false,
+  "saved_kind": "none"
+}
