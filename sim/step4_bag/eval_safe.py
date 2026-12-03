@@ -41,6 +41,8 @@ def main(argv):
     p.add_argument("--mode", choices=["clean", "randomized"], default="clean")
     p.add_argument("--out", required=True)
     p.add_argument("--tag", default="")
+    p.add_argument("--record", action="store_true", help="save example runs (traj_<kind>.npz) for render_safe.py")
+    p.add_argument("--no_dev_stop", action="store_true", help="keep only the real-fall termination (see where drift goes)")
     reg = cli_args.register_external_tasks(argv)
     args, rem = setup_preset_cli(p, argv)
     set_hydra_args(list_intersection(rem, reg))
@@ -50,6 +52,10 @@ def main(argv):
     env_cfg.commands.motion.velocity_range = {}
     env_cfg.commands.motion.joint_position_range = (0.0, 0.0)
     env_cfg.terminations.time_out = None
+    if args.no_dev_stop:
+        for k in list(env_cfg.terminations.__dict__):
+            if k != "real_fall" and not k.startswith("_"):
+                setattr(env_cfg.terminations, k, None)
     if args.mode == "clean":
         env_cfg.events.randomize_push_robot = None
         env_cfg.observations.policy.enable_corruption = False
@@ -87,12 +93,25 @@ def main(argv):
             elim = _t(robot.data.joint_effort_limits)
         except AttributeError:
             elim = None
+        org = U.scene.env_origins
+        why_env = {}
+        rec = {k: [] for k in ("frame", "root_pos", "root_quat_wxyz", "joint_pos", "ref_anchor", "robot_anchor", "vel_over")}
         for j in range(T):
+            if args.record:   # state BEFORE this step (after a termination the env is reset, so stop at end_step)
+                cpu = lambda x: x.detach().float().cpu().numpy()
+                rq = _t(robot.data.root_quat_w)
+                rec["frame"].append(cpu(c.time_steps)); rec["root_pos"].append(cpu(_t(robot.data.root_pos_w) - org))
+                rec["root_quat_wxyz"].append(cpu(rq[:, [3, 0, 1, 2]])); rec["joint_pos"].append(cpu(_t(robot.data.joint_pos)))
+                rec["ref_anchor"].append(cpu(c.anchor_pos_w - org)); rec["robot_anchor"].append(cpu(c.robot_anchor_pos_w - org))
+                rec["vel_over"].append(cpu((_t(robot.data.joint_vel).abs() - _t(robot.data.joint_vel_limits)).clamp(min=0)).astype("float16"))
             with torch.inference_mode():
                 obs, _, dones, _ = env.step(policy(obs))
             d = dones.bool() & alive
             for k in why:
                 why[k] += int((d & tm.get_term(k).bool()).sum())
+                if args.record:
+                    for e in torch.where(d & tm.get_term(k).bool())[0].tolist():
+                        why_env.setdefault(e, k)
             real |= d & tm.get_term("real_fall").bool()
             end_step = torch.where(d, torch.full_like(end_step, j), end_step)
             if j % 50 == 0 and alive.any():
@@ -128,6 +147,27 @@ def main(argv):
                    torque_saturated_step_share=(qn(sat_steps / steps.clamp(min=1), 0.5) if elim is not None else None))
         os.makedirs(args.out, exist_ok=True)
         tag = args.tag or f"{res['motion']}_{args.mode}"
+        if args.record:
+            import numpy as np
+            A = {k: np.stack(v) for k, v in rec.items()}          # (T, N, ...)
+            drift = np.linalg.norm(A["ref_anchor"][..., :2] - A["robot_anchor"][..., :2], axis=-1)   # (T, N)
+            es = end_step.cpu().numpy(); sf = safe.cpu().numpy(); vm = vel_max.cpu().numpy()
+            picks = {}
+            if sf.any():
+                ids = np.where(sf)[0]; picks["best"] = int(ids[drift[:, ids].max(0).argmin()])
+            for kind, lo, hi in (("stop_walkin", 150, 350), ("stop_carry", 550, 950)):
+                ids = np.where((es >= lo) & (es < hi))[0]
+                if len(ids): picks[kind] = int(ids[0])
+            ids = np.where(vm > 0)[0]
+            if len(ids): picks["ankle_speed"] = int(ids[vm[ids].argmax()])
+            if args.no_dev_stop:
+                fd = drift[-1]; picks = {"nostop_median": int(np.argsort(fd)[len(fd) // 2]), "nostop_worst": int(fd.argmax())}
+            for kind, e in picks.items():
+                n = int(es[e]) if es[e] >= 0 else T
+                np.savez_compressed(os.path.join(args.out, f"traj_{tag}_{kind}.npz"), joint_names=np.array(names), env=e,
+                                    end=("stopped: " + why_env.get(e, "?") if es[e] >= 0 else "finished"),
+                                    t=np.arange(n) * U.step_dt, **{k: v[:n, e] for k, v in A.items()})
+            res["recorded"] = {k: dict(env=v, end_frame=int(es[v])) for k, v in picks.items()}
         json.dump(res, open(os.path.join(args.out, f"safe_{tag}.json"), "w"), indent=2)
         print("RESULT", json.dumps(res))
 

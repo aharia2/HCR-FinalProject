@@ -1,0 +1,95 @@
+{
+  "task": "RPO-SafeMimic",
+  "motion": "new",
+  "mode": "randomized",
+  "checkpoint": "/home/arya/roboparty_train/logs/rsl_rl/rpo_safemimic/2026-12-03_15-11-17/model_19998.pt",
+  "num_envs": 128,
+  "steps": 1363,
+  "safe": "23/128",
+  "no_termination": "30/128",
+  "no_real_fall": "128/128",
+  "terminations": {
+    "anchor_pos_3d": 98
+  },
+  "no_hard_joint_limit": "128/128",
+  "no_soft_joint_limit": "120/128",
+  "no_joint_vel_over_limit": "115/128",
+  "hard_excess_rad": {
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0
+  },
+  "vel_excess_rad_s": {
+    "p50": 0.0,
+    "p90": 0.007,
+    "max": 1.989
+  },
+  "envs_over_hard_limit_by_joint": {},
+  "envs_over_speed_limit_by_joint": {
+    "left_ankle_pitch_joint": 6,
+    "right_ankle_pitch_joint": 7
+  },
+  "termination_frame_hist": {
+    "100-199": 2,
+    "200-299": 33,
+    "300-399": 7,
+    "400-499": 5,
+    "500-599": 9,
+    "600-699": 10,
+    "700-799": 9,
+    "800-899": 11,
+    "900-999": 1,
+    "1100-1199": 1,
+    "1200-1299": 3,
+    "1300-1399": 7
+  },
+  "mean_xy_drift_m_alive_by_frame": {
+    "0": 0.001,
+    "50": 0.05,
+    "100": 0.13,
+    "150": 0.306,
+    "200": 0.56,
+    "250": 0.584,
+    "300": 0.603,
+    "350": 0.593,
+    "400": 0.579,
+    "450": 0.573,
+    "500": 0.592,
+    "550": 0.605,
+    "600": 0.546,
+    "650": 0.509,
+    "700": 0.611,
+    "750": 0.509,
+    "800": 0.458,
+    "850": 0.467,
+    "900": 0.421,
+    "950": 0.396,
+    "1000": 0.393,
+    "1050": 0.398,
+    "1100": 0.395,
+    "1150": 0.425,
+    "1200": 0.405,
+    "1250": 0.396,
+    "1300": 0.536,
+    "1350": 0.521
+  },
+  "torque_saturated_step_share": 0.016,
+  "recorded": {
+    "best": {
+      "env": 61,
+      "end_frame": -1
+    },
+    "stop_walkin": {
+      "env": 0,
+      "end_frame": 282
+    },
+    "stop_carry": {
+      "env": 7,
+      "end_frame": 689
+    },
+    "ankle_speed": {
+      "env": 14,
+      "end_frame": -1
+    }
+  }
+}

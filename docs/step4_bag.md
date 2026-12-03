@@ -718,3 +718,19 @@ the policy has never seen it. Stage 1 run: 5000 iterations from `model_14999` (1
   the same stride but slows the cadence (long slow steps), and with heavy fall and speed penalties, shuffling in
   place is the safest return.
 - Cost: ≈ $3.50 (training + test) + $0.30 (restart for fetch and drift check). Checkpoint: `~/hcr_ckpt/step4_v12_stage1_19998.pt`.
+
+### Stage 1 videos and the "no 0.8 m stop" test (22:20 UTC 2026-12-03)
+
+`eval_safe.py` gained `--record` (saves example runs: best, stopped on the walk-in, stopped on the carry, worst
+ankle speed) and `--no_dev_stop` (keeps only the real-fall termination, to see where the drift goes). New renderer
+`sim/step4_bag/render_safe.py`: one panel, solid robot = policy, see-through blue robot = reference, a line between
+the torsos (green → red towards 0.8 m), phase and status at the top, speed-limit warnings, and a graph of the gap over
+the whole clip at the bottom.
+
+- **Without the 0.8 m stop** (128 clean runs, `safe_clean_nostop.json`): 123/128 finish the whole clip with no fall,
+  no hard-limit hit and no speed excess (5 ankle-speed excesses), 0 falls. The robot is safe but walks its own path,
+  ≈ 0.75–0.85 m from the reference on average (worst 1.4 m), almost all of it picked up during the walk-in.
+- Videos (`results/v12_stage1/videos/`): `stage1_overview.mp4` (intro + 6 examples, ≈ 3 min) and single clips
+  `stage1_clean_best`, `stage1_clean_stop_walkin`, `stage1_clean_stop_carry`, `stage1_clean_ankle_speed`,
+  `stage1_clean_nostop_median`, `stage1_clean_nostop_worst`, `stage1_rand_best`, `stage1_rand_stop_walkin`.
+- Cost: VM ≈ 10 min, ≈ $0.30.

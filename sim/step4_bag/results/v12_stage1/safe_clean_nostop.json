@@ -1,0 +1,72 @@
+{
+  "task": "RPO-SafeMimic",
+  "motion": "new",
+  "mode": "clean",
+  "checkpoint": "/home/arya/roboparty_train/logs/rsl_rl/rpo_safemimic/2026-12-03_15-11-17/model_19998.pt",
+  "num_envs": 128,
+  "steps": 1363,
+  "safe": "123/128",
+  "no_termination": "128/128",
+  "no_real_fall": "128/128",
+  "terminations": {},
+  "no_hard_joint_limit": "128/128",
+  "no_soft_joint_limit": "119/128",
+  "no_joint_vel_over_limit": "123/128",
+  "hard_excess_rad": {
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0
+  },
+  "vel_excess_rad_s": {
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 3.396
+  },
+  "envs_over_hard_limit_by_joint": {},
+  "envs_over_speed_limit_by_joint": {
+    "left_ankle_pitch_joint": 2,
+    "right_ankle_pitch_joint": 3
+  },
+  "termination_frame_hist": {},
+  "mean_xy_drift_m_alive_by_frame": {
+    "0": 0.001,
+    "50": 0.05,
+    "100": 0.128,
+    "150": 0.316,
+    "200": 0.592,
+    "250": 0.689,
+    "300": 0.752,
+    "350": 0.738,
+    "400": 0.73,
+    "450": 0.731,
+    "500": 0.751,
+    "550": 0.768,
+    "600": 0.773,
+    "650": 0.743,
+    "700": 0.846,
+    "750": 0.749,
+    "800": 0.774,
+    "850": 0.863,
+    "900": 0.851,
+    "950": 0.817,
+    "1000": 0.813,
+    "1050": 0.809,
+    "1100": 0.803,
+    "1150": 0.853,
+    "1200": 0.748,
+    "1250": 0.657,
+    "1300": 0.746,
+    "1350": 0.755
+  },
+  "torque_saturated_step_share": 0.011,
+  "recorded": {
+    "nostop_median": {
+      "env": 110,
+      "end_frame": -1
+    },
+    "nostop_worst": {
+      "env": 32,
+      "end_frame": -1
+    }
+  }
+}
