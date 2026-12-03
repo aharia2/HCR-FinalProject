@@ -673,6 +673,8 @@ std >= 0.0". The test matrix ran on `model_13000`. Mean reward had been flat at 
   (median tilt 27–35°), lands at 0.5–0.65 m/s, and the robot does not reach the set-down spot (bag 1.5 m away).
 - Conclusion: learning everything at once from scratch with heavy penalties did not work in 13000 iterations.
 - Cost: v11 + v11b ≈ $15 (VM 19:00–03:47 UTC) + $0.30 fetch.
+- Videos (`results/v11b_final/`, 1 kg, clean, `model_13000`): `v11b_full_task_clean_1kg.mp4`, `v11b_carry_clean_1kg.mp4`
+  (starts with the bag on the hook), `v11b_gaveup.mp4`, `v11b_fell.mp4`. No slip example: no run kept the bag long enough.
 
 ## v12: two stages (2026-12-03). Stage 1 = robot only, safety; stage 2 = add the bag
 
