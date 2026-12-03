@@ -80,6 +80,8 @@ def main(argv):
         hard_max, soft_max, vel_max = zero(), zero(), zero()
         hard_j = torch.zeros(N, J, dtype=torch.bool, device=dev); vel_j = torch.zeros_like(hard_j)
         sat_steps, steps = zero(), zero()
+        end_step = torch.full((N,), -1, dtype=torch.long, device=dev)
+        drift_at = {}  # reference frame -> mean horizontal anchor error over alive envs
         lim = _t(robot.data.joint_pos_limits); vlim = _t(robot.data.joint_vel_limits)
         try:
             elim = _t(robot.data.joint_effort_limits)
@@ -92,6 +94,10 @@ def main(argv):
             for k in why:
                 why[k] += int((d & tm.get_term(k).bool()).sum())
             real |= d & tm.get_term("real_fall").bool()
+            end_step = torch.where(d, torch.full_like(end_step, j), end_step)
+            if j % 50 == 0 and alive.any():
+                e = (_t(c.anchor_pos_w)[:, :2] - _t(c.robot_anchor_pos_w)[:, :2]).norm(dim=-1)
+                drift_at[j] = round(float(e[alive & ~d].mean()), 3) if (alive & ~d).any() else None
             alive &= ~d
             q = _t(robot.data.joint_pos); qd = _t(robot.data.joint_vel)
             hx = (lim[..., 0] - q).clamp(min=0) + (q - lim[..., 1]).clamp(min=0)
@@ -117,6 +123,8 @@ def main(argv):
                    vel_excess_rad_s=dict(p50=qn(vel_max, 0.5), p90=qn(vel_max, 0.9), max=qn(vel_max, 1.0)),
                    envs_over_hard_limit_by_joint={names[i]: int(hard_j[:, i].sum()) for i in range(J) if hard_j[:, i].any()},
                    envs_over_speed_limit_by_joint={names[i]: int(vel_j[:, i].sum()) for i in range(J) if vel_j[:, i].any()},
+                   termination_frame_hist={f"{b*100}-{b*100+99}": int(((end_step // 100) == b).sum()) for b in range(T // 100 + 1) if ((end_step // 100) == b).any()},
+                   mean_xy_drift_m_alive_by_frame=drift_at,
                    torque_saturated_step_share=(qn(sat_steps / steps.clamp(min=1), 0.5) if elim is not None else None))
         os.makedirs(args.out, exist_ok=True)
         tag = args.tag or f"{res['motion']}_{args.mode}"

@@ -1,0 +1,35 @@
+{
+  "task": "RPO-SafeMimic",
+  "motion": "new",
+  "mode": "randomized",
+  "checkpoint": "/home/arya/roboparty_train/logs/rsl_rl/rpo_safemimic/2026-12-03_15-11-17//model_19998.pt",
+  "num_envs": 256,
+  "steps": 1363,
+  "safe": "50/256",
+  "no_termination": "58/256",
+  "no_real_fall": "256/256",
+  "terminations": {
+    "anchor_pos_3d": 198
+  },
+  "no_hard_joint_limit": "255/256",
+  "no_soft_joint_limit": "228/256",
+  "no_joint_vel_over_limit": "235/256",
+  "hard_excess_rad": {
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.005
+  },
+  "vel_excess_rad_s": {
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 4.548
+  },
+  "envs_over_hard_limit_by_joint": {
+    "left_ankle_pitch_joint": 1
+  },
+  "envs_over_speed_limit_by_joint": {
+    "left_ankle_pitch_joint": 13,
+    "right_ankle_pitch_joint": 8
+  },
+  "torque_saturated_step_share": 0.019
+}

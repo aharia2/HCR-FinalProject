@@ -698,3 +698,23 @@ hard-limit excess is capped at 0.5 rad per joint, so v11b's crash (one huge fini
 Step 3 was nearly safe on its own clip (95% clean; only ankle speed). On the slow hook-edited clip it falls in 80%:
 the policy has never seen it. Stage 1 run: 5000 iterations from `model_14999` (1.35 s each, ≈ 1.9 h), launched
 15:11 UTC 2026-12-03, then the safety test; VM auto-shutdown. Expected ≈ 17:20 UTC, ≈ $5.
+
+### Stage 1 result (`model_19998`, test 17:10 UTC; drift check 21:55 UTC 2026-12-03)
+
+| Policy | Motion | Mode | Safe | No real fall | No deviation stop | No hard-limit hit | No speed-limit excess |
+|---|---|---|---|---|---|---|---|
+| step 3 | slow `wfts` | clean | 0/256 | 51 | 0 | 4 | 3 |
+| **stage 1** | slow `wfts` | clean | 57/256 | **256** | 65 | **256** | 243 (ankle pitch, ≤ 2.5 rad/s over) |
+| **stage 1** | slow `wfts` | randomized | 50/256 | **256** | 58 | 255 (one ankle at 0.005 rad) | 235 (ankle pitch, ≤ 4.5 rad/s over) |
+
+- Falls and joint limits: solved. 0 real falls in 512 runs, no hard joint-limit hits (one 0.005 rad touch),
+  torque at its limit 0.4% (clean) / 1.9% (randomized) of steps. Only remaining limit issue: ankle pitch speed
+  (5–8% of runs).
+- What still fails: every non-safe run is the 0.8 m path-deviation stop (`anchor_pos_3d`), not a fall.
+  Drift check (`safe_drift_clean.json`, 128 runs, new fields `termination_frame_hist` and
+  `mean_xy_drift_m_alive_by_frame`): the robot barely walks during the slowed walk-in. At frame 300 the reference
+  has walked 0.75 m and the robot is 0.66 m behind. 49 of 102 stops are at frames 200–299 (end of the walk-in), most
+  of the rest at 600–899 (carry walk) with the walk-in lag still carried. Likely cause: the 1.5× time-stretch keeps
+  the same stride but slows the cadence (long slow steps), and with heavy fall and speed penalties, shuffling in
+  place is the safest return.
+- Cost: ≈ $3.50 (training + test) + $0.30 (restart for fetch and drift check). Checkpoint: `~/hcr_ckpt/step4_v12_stage1_19998.pt`.
