@@ -1,0 +1,42 @@
+{
+  "task": "RPO-SafeMimic",
+  "motion": "old",
+  "mode": "randomized",
+  "checkpoint": "/home/arya/roboparty_train/logs/rsl_rl/rpo_bagmimic_walk/2026-11-17_19-14-00/model_14999.pt",
+  "num_envs": 256,
+  "steps": 848,
+  "safe": "108/256",
+  "no_termination": "223/256",
+  "no_real_fall": "256/256",
+  "terminations": {
+    "anchor_pos_3d": 33
+  },
+  "no_hard_joint_limit": "233/256",
+  "no_soft_joint_limit": "11/256",
+  "no_joint_vel_over_limit": "130/256",
+  "hard_excess_rad": {
+    "p50": 0.0,
+    "p90": 0.004,
+    "max": 0.062
+  },
+  "vel_excess_rad_s": {
+    "p50": 0.0,
+    "p90": 2.933,
+    "max": 8.523
+  },
+  "envs_over_hard_limit_by_joint": {
+    "left_thigh_roll_joint": 9,
+    "left_thigh_pitch_joint": 2,
+    "left_ankle_pitch_joint": 11,
+    "right_ankle_pitch_joint": 5,
+    "left_ankle_roll_joint": 1,
+    "right_ankle_roll_joint": 1
+  },
+  "envs_over_speed_limit_by_joint": {
+    "left_ankle_pitch_joint": 67,
+    "right_ankle_pitch_joint": 75,
+    "left_ankle_roll_joint": 6,
+    "right_ankle_roll_joint": 6
+  },
+  "torque_saturated_step_share": 0.021
+}

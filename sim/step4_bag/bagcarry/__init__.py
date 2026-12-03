@@ -106,7 +106,10 @@ if not getattr(_RewardManager.compute, "_hcr_nan_safe", False):
     _orig_compute = _RewardManager.compute
 
     def _nan_safe_compute(self, *a, **k):
-        return torch.nan_to_num(_orig_compute(self, *a, **k), nan=0.0, posinf=0.0, neginf=0.0)
+        # v11c: also clamp. v11b crashed at iteration 13011: one finite but huge reward (mean -1.3e31) made the
+        # action std negative. Largest legitimate step: fall (-50) + drop penalty (-50).
+        r = torch.nan_to_num(_orig_compute(self, *a, **k), nan=0.0, posinf=0.0, neginf=0.0)
+        return r.clamp(-100.0, 100.0)
     _nan_safe_compute._hcr_nan_safe = True
     _RewardManager.compute = _nan_safe_compute
 
@@ -534,14 +537,14 @@ def joint_hard_limit(env):
     """Radians beyond the HARD joint position limits (URDF), summed over joints. Must stay 0 on hardware."""
     r = env.scene["robot"].data
     q = _t(r.joint_pos); lim = _t(r.joint_pos_limits)
-    return ((lim[..., 0] - q).clamp(min=0) + (q - lim[..., 1]).clamp(min=0)).sum(-1)
+    return ((lim[..., 0] - q).clamp(min=0) + (q - lim[..., 1]).clamp(min=0)).clamp(max=0.5).sum(-1)
 
 
 def joint_soft_limit(env):
     """Radians beyond the SOFT position limits (90% of the range, robot cfg), summed over joints."""
     r = env.scene["robot"].data
     q = _t(r.joint_pos); lim = _t(r.soft_joint_pos_limits)
-    return ((lim[..., 0] - q).clamp(min=0) + (q - lim[..., 1]).clamp(min=0)).sum(-1)
+    return ((lim[..., 0] - q).clamp(min=0) + (q - lim[..., 1]).clamp(min=0)).clamp(max=0.5).sum(-1)
 
 
 def joint_vel_over(env, ratio: float = SOFT_VEL):

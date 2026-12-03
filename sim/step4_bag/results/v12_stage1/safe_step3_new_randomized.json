@@ -1,0 +1,63 @@
+{
+  "task": "RPO-SafeMimic",
+  "motion": "new",
+  "mode": "randomized",
+  "checkpoint": "/home/arya/roboparty_train/logs/rsl_rl/rpo_bagmimic_walk/2026-11-17_19-14-00/model_14999.pt",
+  "num_envs": 256,
+  "steps": 1363,
+  "safe": "0/256",
+  "no_termination": "0/256",
+  "no_real_fall": "84/256",
+  "terminations": {
+    "anchor_pos_3d": 94,
+    "real_fall": 172
+  },
+  "no_hard_joint_limit": "13/256",
+  "no_soft_joint_limit": "0/256",
+  "no_joint_vel_over_limit": "12/256",
+  "hard_excess_rad": {
+    "p50": 0.097,
+    "p90": 0.165,
+    "max": 0.307
+  },
+  "vel_excess_rad_s": {
+    "p50": 16.192,
+    "p90": 27.641,
+    "max": 45.662
+  },
+  "envs_over_hard_limit_by_joint": {
+    "left_thigh_yaw_joint": 26,
+    "left_thigh_roll_joint": 168,
+    "right_thigh_roll_joint": 222,
+    "right_thigh_pitch_joint": 11,
+    "left_arm_roll_joint": 28,
+    "right_arm_roll_joint": 189,
+    "right_knee_joint": 12,
+    "right_arm_yaw_joint": 2,
+    "left_ankle_pitch_joint": 21,
+    "right_ankle_pitch_joint": 19,
+    "right_elbow_pitch_joint": 1,
+    "left_ankle_roll_joint": 22,
+    "right_ankle_roll_joint": 113
+  },
+  "envs_over_speed_limit_by_joint": {
+    "right_thigh_roll_joint": 18,
+    "right_arm_pitch_joint": 33,
+    "right_thigh_pitch_joint": 1,
+    "left_arm_roll_joint": 165,
+    "right_arm_roll_joint": 2,
+    "left_knee_joint": 1,
+    "right_knee_joint": 53,
+    "left_arm_yaw_joint": 206,
+    "right_arm_yaw_joint": 220,
+    "left_ankle_pitch_joint": 152,
+    "right_ankle_pitch_joint": 146,
+    "left_elbow_pitch_joint": 2,
+    "right_elbow_pitch_joint": 80,
+    "left_ankle_roll_joint": 188,
+    "right_ankle_roll_joint": 226,
+    "left_elbow_yaw_joint": 21,
+    "right_elbow_yaw_joint": 211
+  },
+  "torque_saturated_step_share": 0.031
+}

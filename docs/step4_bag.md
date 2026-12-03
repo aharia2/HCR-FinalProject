@@ -673,3 +673,26 @@ std >= 0.0". The test matrix ran on `model_13000`. Mean reward had been flat at 
   (median tilt 27–35°), lands at 0.5–0.65 m/s, and the robot does not reach the set-down spot (bag 1.5 m away).
 - Conclusion: learning everything at once from scratch with heavy penalties did not work in 13000 iterations.
 - Cost: v11 + v11b ≈ $15 (VM 19:00–03:47 UTC) + $0.30 fetch.
+
+## v12: two stages (2026-12-03). Stage 1 = robot only, safety; stage 2 = add the bag
+
+After v11 (everything at once, from scratch: no falls but the policy gave up on the bag), training is split in the
+user's priority order. Stage 1 = new task `RPO-SafeMimic` (`sim/step4_bag/safemimic/`): step 3's motion tracking (no
+bag) on the slow hook-edited reference (`wfts`), with the v11 safety terms (real-fall termination, fall −50, hard and
+soft joint-position limits, joint speed above 90% of the actuator limit). Resumed from the step 3 checkpoint
+(`model_14999`). New safety test `eval_safe.py` (whole clip from frame 0; also reports WHICH joints violate and the
+share of steps at the torque limit). v11c fix (shared code): each step's total reward is clamped to ±100 and the
+hard-limit excess is capped at 0.5 rad per joint, so v11b's crash (one huge finite reward) cannot recur.
+
+### Safety test of the step 3 policy (256 runs each, `results/v12_stage1/safe_step3_*.json`)
+
+| Motion | Mode | Safe | No real fall | No deviation stop | No hard-limit hit | No speed-limit excess |
+|---|---|---|---|---|---|---|
+| step 3's own (1×, not hook-edited) | clean | **242/256** | 256 | 256 | 256 | 242 (ankle pitch, ≤ 1.9 rad/s over) |
+| step 3's own | randomized (pushes) | 108/256 | 256 | 223 | 233 | 130 (ankles) |
+| new slow `wfts` | clean | 0/256 | 51 | 0 | 4 | 3 |
+| new slow `wfts` | randomized | 0/256 | 84 | 0 | 13 | 12 |
+
+Step 3 was nearly safe on its own clip (95% clean; only ankle speed). On the slow hook-edited clip it falls in 80%:
+the policy has never seen it. Stage 1 run: 5000 iterations from `model_14999` (1.35 s each, ≈ 1.9 h), launched
+15:11 UTC 2026-12-03, then the safety test; VM auto-shutdown. Expected ≈ 17:20 UTC, ≈ $5.
