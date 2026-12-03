@@ -734,3 +734,6 @@ the whole clip at the bottom.
   `stage1_clean_best`, `stage1_clean_stop_walkin`, `stage1_clean_stop_carry`, `stage1_clean_ankle_speed`,
   `stage1_clean_nostop_median`, `stage1_clean_nostop_worst`, `stage1_rand_best`, `stage1_rand_stop_walkin`.
 - Cost: VM ≈ 10 min, ≈ $0.30.
+- Side-by-side clips for slides (same style as earlier policies, `render_rollout.py`: reference left, policy right,
+  same camera): `v12s1_clean_best`, `v12s1_drift_walkin` (stopped at 0.8 m, 5.6 s), `v12s1_drift_carry`,
+  `v12s1_full_clip_no_stop` (typical run with the 0.8 m stop off), `v12s1_pushes_best` (random pushes + noise).
